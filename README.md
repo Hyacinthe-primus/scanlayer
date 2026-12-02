@@ -10,7 +10,7 @@ command-line tool or as a Python library; both are the same engine underneath.
 
 <div align="center">
 
-[![PyPI version](https://img.shields.io/badge/pypi-v1.2.1-blue?style=for-the-badge)](https://badge.fury.io/py/scanlayer)
+[![PyPI version](https://img.shields.io/badge/pypi-v1.3.0-blue?style=for-the-badge)](https://badge.fury.io/py/scanlayer)
 [![codecov](https://img.shields.io/codecov/c/github/Hyacinthe-primus/scanlayer?style=for-the-badge)](https://codecov.io/gh/Hyacinthe-primus/scanlayer)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge)](#)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=for-the-badge)
