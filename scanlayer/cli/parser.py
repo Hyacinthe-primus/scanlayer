@@ -110,7 +110,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     ocr_group.add_argument(
         "--dpi", type=int, default=None,
-        help="DPI to use if not detectable in the image",
+        help="Explicit output/OCR DPI. Overrides embedded image DPI. "
+             "Without this, embedded DPI is used only when >= 150; "
+             "otherwise the default (300) is used.",
     )
     ocr_group.add_argument(
         "--psm", type=int, default=None, metavar="N",

@@ -92,6 +92,10 @@ def main(argv: list[str] = None) -> int:
             return EXIT_USER_ERROR
         config.MIN_WORD_CONFIDENCE = args.min_confidence
 
+    if args.dpi is not None and args.dpi <= 0:
+        log_error(log, "--dpi must be a positive integer.")
+        return EXIT_USER_ERROR
+
     orientation_value: "str | float | None" = None
     if args.orientation is not None:
         if args.orientation.strip().lower() == "none":

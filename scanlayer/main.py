@@ -291,6 +291,41 @@ def _pdf_page_count(path: str) -> int:
     return pages
 
 
+def _validate_explicit_dpi(dpi: Optional[int]) -> None:
+    """Reject invalid explicit DPI values before any image work starts."""
+    if dpi is None:
+        return
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or dpi <= 0:
+        raise ValueError(
+            f"dpi must be a positive integer, got {dpi!r}."
+        )
+
+
+def resolve_image_dpi(explicit_dpi: Optional[int], image_info) -> int:
+    """Resolve DPI with the approved precedence.
+
+    1. An explicit API/CLI DPI always wins.
+    2. Embedded image DPI is used only when it is at least
+       ``config.MIN_TRUSTED_DPI``.
+    3. Otherwise use ``config.DEFAULT_DPI``.
+    """
+    _validate_explicit_dpi(explicit_dpi)
+    if explicit_dpi is not None:
+        return explicit_dpi
+
+    raw_dpi = (image_info or {}).get("dpi")
+    try:
+        if raw_dpi is None:
+            raise ValueError("missing DPI")
+        value = int(round(float(raw_dpi[0])))
+    except (TypeError, ValueError, OverflowError, IndexError):
+        return config.DEFAULT_DPI
+
+    if value >= config.MIN_TRUSTED_DPI:
+        return value
+    return config.DEFAULT_DPI
+
+
 def _debug_image_path(output_abs: str) -> str:
     stem, _ext = os.path.splitext(output_abs)
     return f"{stem}_debug.png"
@@ -368,17 +403,10 @@ def convert(
 
     input_abs, output_abs = validate_all(input_path, output_path, output_format)
 
-    dpi = dpi or config.DEFAULT_DPI
+    _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
         image = img.copy()
-        if "dpi" in img.info and img.info["dpi"][0] > 10:
-            detected_dpi = int(img.info["dpi"][0])
-            if dpi != detected_dpi:
-                log.info(
-                    f"DPI detected in image ({detected_dpi}), used "
-                    f"instead of default/config value ({dpi})."
-                )
-            dpi = detected_dpi
+        dpi = resolve_image_dpi(dpi, img.info)
 
     result = preprocess(image, dpi=dpi, orientation=orientation)
 
@@ -1004,11 +1032,10 @@ def _process_page_for_merge(
     validate_image_readable(input_abs)
     validate_tesseract_environment()
 
-    page_dpi = dpi or config.DEFAULT_DPI
+    _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
         image = img.copy()
-        if "dpi" in img.info and img.info["dpi"][0] > 10:
-            page_dpi = int(img.info["dpi"][0])
+        page_dpi = resolve_image_dpi(dpi, img.info)
 
     result = preprocess(image, dpi=page_dpi, orientation=orientation)
     for w in result.preprocessing_warnings:
@@ -1177,6 +1204,7 @@ def convert_merge(
     if not input_paths:
         raise ValueError("convert_merge() called with no input paths.")
 
+    _validate_explicit_dpi(dpi)
     worker_count = _resolve_merge_workers(workers, len(input_paths))
 
     log = get_logger("main")
@@ -1324,6 +1352,7 @@ def convert_batch(
     """
     if verbose and quiet:
         raise ValueError("convert_batch(): verbose and quiet are mutually exclusive.")
+    _validate_explicit_dpi(dpi)
     if merge and output_format != "pdf":
         raise ValueError("convert_batch(): merge=True only supports output_format='pdf'.")
     if merge and output is None:

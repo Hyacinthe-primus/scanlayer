@@ -79,6 +79,9 @@ else:
 
 DEFAULT_OCR_LANG = "fra+eng"
 DEFAULT_DPI = 300
+# Embedded DPI below this is treated as camera/JPEG placeholder metadata,
+# not a document scanning resolution. Explicit dpi= always wins.
+MIN_TRUSTED_DPI = 150
 OCR_UPSCALE_MIN_WIDTH = 2500
 OCR_DOWNSCALE_MAX_WIDTH = 3500
 MIN_WORD_CONFIDENCE = 35
