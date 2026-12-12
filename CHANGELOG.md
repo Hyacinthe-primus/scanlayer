@@ -57,6 +57,12 @@
 - A failed batch run removes newly created output directories only when they
   are empty; pre-existing directories are preserved.
 
+### EXIF/OSD orientation priority
+
+- A successfully applied non-trivial EXIF orientation is now authoritative:
+  OSD gross rotation is skipped, while fine deskew still runs. Images without
+  EXIF or with orientation tag `1` keep the existing OSD behavior.
+
 ## 1.3.0 — Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving

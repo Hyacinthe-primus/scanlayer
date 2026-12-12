@@ -490,7 +490,17 @@ def preprocess(
             )
         else:
             image, exif_orientation = _apply_exif_orientation(image)
-            image, gross_rot = _fix_gross_orientation(image)
+            if exif_orientation != 1:
+                # EXIF is the camera's authoritative gross orientation. OSD
+                # has no knowledge of the already-applied transform and can
+                # undo it with a low-confidence rotation. Keep fine deskew.
+                gross_rot = 0
+                log.debug(
+                    f"OSD: skipped gross rotation "
+                    f"(EXIF orientation {exif_orientation} already applied)"
+                )
+            else:
+                image, gross_rot = _fix_gross_orientation(image)
             cv_image = _pil_to_cv(image)
             cv_image, deskew_angle, source_std = _deskew_fine(cv_image)
 

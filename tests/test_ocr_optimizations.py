@@ -95,11 +95,11 @@ def test_osd_receives_grayscale_input(monkeypatch):
     assert result.size == (500, 300)
 
 
-def test_exif_orientation_is_preserved_with_grayscale_osd(monkeypatch):
+def test_exif_orientation_is_applied_and_skips_osd(monkeypatch):
     seen = {}
 
     def fake_osd(image, **kwargs):
-        seen["mode"] = image.mode
+        seen["called"] = True
         return _osd(rotate=0)
 
     monkeypatch.setattr(enhance.pytesseract, "image_to_osd", fake_osd)
@@ -110,7 +110,7 @@ def test_exif_orientation_is_preserved_with_grayscale_osd(monkeypatch):
 
     assert result.exif_orientation_applied == 6
     assert result.gross_rotation_applied == 0
-    assert seen["mode"] == "L"
+    assert "called" not in seen
     result.background.close()
 
 
