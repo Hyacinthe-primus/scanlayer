@@ -930,6 +930,7 @@ def plan_batch(
             page_number=job.page_number,
             output_dir=output_dir,
         ))
+
     for job in planned:
         validate_output_extension(
             job.output_path, f".{options.output_format}",
@@ -992,6 +993,12 @@ def _execute_plan_with_dir(
     results: list = []
     failures: list[tuple[str, Exception]] = []
 
+    created_output_dirs = {
+        job.output_dir
+        for job in plan.jobs
+        if job.output_dir and not os.path.exists(job.output_dir)
+    }
+
     page_caches: dict[str, _PdfPageCache] = {}
     for job in plan.jobs:
         if job.page_number is None:
@@ -1038,6 +1045,16 @@ def _execute_plan_with_dir(
             failures.append((job.source_path, exc))
         else:
             results.append(result)
+
+    # Remove only directories this run created, and only if they are empty.
+    # Pre-existing directories and successfully written output directories
+    # are left untouched because rmdir refuses non-empty directories.
+    for output_dir in created_output_dirs:
+        try:
+            os.rmdir(output_dir)
+        except OSError:
+            pass
+
     return BatchExecution(results=results, failures=failures)
 
 
