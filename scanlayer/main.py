@@ -170,6 +170,9 @@ def _default_output_path(input_path: str, output_format: str) -> str:
     return os.path.join(directory, f"{stem}.{output_format}")
 
 
+_BATCH_OUTPUT_FILE_EXTENSIONS = {".pdf", ".txt", ".json", ".tsv", ".hocr"}
+
+
 def _resolve_output_target(
     output_arg: Optional[str], input_path: str, is_batch: bool,
     output_format: str = "pdf",
@@ -181,7 +184,31 @@ def _resolve_output_target(
     """
     if output_arg is None:
         return _default_output_path(input_path, output_format), None
-    if is_batch or output_arg.endswith(("/", "\\")) or os.path.isdir(output_arg):
+    if is_batch:
+        explicit_folder = output_arg.endswith(("/", "\\"))
+        folder = output_arg.rstrip("/\\") or output_arg
+        if os.path.isfile(folder):
+            raise OutputPathError(
+                "Batch mode writes one output per input and needs a "
+                f"directory, but {output_arg!r} is an existing file. "
+                "Use a directory such as './converted/' or --merge for "
+                "one combined PDF."
+            )
+        if (
+            not explicit_folder
+            and not os.path.isdir(folder)
+            and os.path.splitext(folder)[1].lower()
+            in _BATCH_OUTPUT_FILE_EXTENSIONS
+        ):
+            raise OutputPathError(
+                "Batch mode writes one output per input and needs an output "
+                f"directory, not a single file path: {output_arg!r}. Use a "
+                "directory such as './converted/' or --merge for one "
+                "combined PDF."
+            )
+        stem = os.path.splitext(os.path.basename(input_path))[0]
+        return os.path.join(output_arg, f"{stem}.{output_format}"), output_arg
+    if output_arg.endswith(("/", "\\")) or os.path.isdir(output_arg):
         stem = os.path.splitext(os.path.basename(input_path))[0]
         return os.path.join(output_arg, f"{stem}.{output_format}"), output_arg
     return output_arg, None

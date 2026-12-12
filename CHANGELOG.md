@@ -49,6 +49,14 @@
   as an environment error (CLI exit code `2`) before conversion instead of
   being deferred to the real run.
 
+### Batch output paths
+
+- Batch mode now rejects an existing file or a known file-like output
+  destination when multiple outputs need a directory. `--dry-run` applies the
+  same rule.
+- A failed batch run removes newly created output directories only when they
+  are empty; pre-existing directories are preserved.
+
 ## 1.3.0 — Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving
