@@ -39,6 +39,8 @@ from scanlayer.utils.validators import (
     validate_all,
     validate_image_readable,
     validate_input_file,
+    validate_output_extension,
+    validate_output_not_input,
     validate_output_path,
     validate_tesseract_languages,
 )
@@ -404,6 +406,11 @@ def convert(
     input_abs, output_abs = validate_all(
         input_path, output_path, output_format, lang=lang,
     )
+    if debug_image:
+        validate_output_not_input(
+            _debug_image_path(output_abs), [input_abs],
+            label="Debug image path",
+        )
 
     _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
@@ -835,6 +842,13 @@ def plan_batch(
     jobs: list[BatchJob] = []
     failures: list[tuple[str, Exception]] = []
 
+    if options.merge and output is not None:
+        # Check before _expand_pdf_input() can rasterize any PDF page.
+        validate_output_extension(output, ".pdf")
+        validate_output_not_input(
+            output, normalized, label="Merge output path",
+        )
+
     for index, source in enumerate(normalized):
         is_pdf = os.path.splitext(source)[1].lower() == ".pdf"
         if is_pdf:
@@ -901,6 +915,18 @@ def plan_batch(
             page_number=job.page_number,
             output_dir=output_dir,
         ))
+    for job in planned:
+        validate_output_extension(
+            job.output_path, f".{options.output_format}",
+        )
+        validate_output_not_input(
+            job.output_path, normalized, label="Output path",
+        )
+        if options.debug_image:
+            validate_output_not_input(
+                _debug_image_path(job.output_path), normalized,
+                label="Debug image path",
+            )
     return BatchPlan(jobs=planned, failures=failures)
 
 
@@ -1218,7 +1244,9 @@ def convert_merge(
     log = get_logger("main")
     t0 = time.perf_counter()
 
-    output_abs = validate_output_path(output_path, expected_ext=".pdf")
+    output_abs = validate_output_path(
+        output_path, expected_ext=".pdf", input_paths=input_paths,
+    )
     validate_tesseract_languages(lang)
 
     pages = []

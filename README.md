@@ -118,6 +118,11 @@ result = scanlayer.convert("invoice.jpg", "invoice.pdf", lang="fra+eng", dpi=300
 print(f"{result.words_count} words, {result.mean_confidence:.1f}% confidence")
 ```
 
+Output paths must not resolve to an input file. Known output extensions and
+supported image extensions must match the requested output format; otherwise
+ScanLayer stops before OCR. Unknown or missing extensions are allowed with a
+warning.
+
 Every CLI flag and library keyword argument in this project are named to
 match each other (`--lang` ↔ `lang=`, `--dpi` ↔ `dpi=`, and so on), see
 [Examples](https://Hyacinthe-primus.github.io/scanlayer/examples.html) for every

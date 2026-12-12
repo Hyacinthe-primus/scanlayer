@@ -61,7 +61,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Output PDF path (single input) or folder (multiple "
              "inputs). If omitted, each output is written next to its "
              "own input, same directory/stem, extension from --format. "
-             "Required when --merge is used.",
+             "Output paths must not resolve to an input file. Known "
+             "extensions must match --format. Required when --merge is used.",
     )
     io_group.add_argument(
         "--format", choices=["pdf", "txt", "json", "tsv", "hocr"], default="pdf",

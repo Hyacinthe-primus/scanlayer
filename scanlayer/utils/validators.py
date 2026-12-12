@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 from scanlayer import config
 from scanlayer.utils.logger import get_logger
@@ -46,6 +46,11 @@ SUPPORTED_IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp",
     ".gif", ".webp", ".jp2", ".j2k",
 }
+
+OUTPUT_FORMAT_EXTENSIONS = {".pdf", ".txt", ".json", ".tsv", ".hocr"}
+CONTRADICTORY_OUTPUT_EXTENSIONS = (
+    OUTPUT_FORMAT_EXTENSIONS | SUPPORTED_IMAGE_EXTENSIONS
+)
 
 _LANGUAGE_LIST_CACHE: dict[tuple[str, Optional[str]], frozenset[str]] = {}
 _LANGUAGE_LIST_CACHE_LOCK = threading.Lock()
@@ -89,12 +94,76 @@ def validate_input_file(path: str) -> str:
     return str(p.resolve())
 
 
-def validate_output_path(path: str, expected_ext: str = ".pdf") -> str:
+def _resolved_path_key(path: str) -> str:
+    try:
+        expanded = os.path.expanduser(os.fspath(path))
+        return os.path.normcase(
+            os.path.realpath(os.path.abspath(expanded))
+        )
+    except (TypeError, OSError):
+        return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def validate_output_extension(path: str, expected_ext: str) -> None:
+    """Reject a known output/image extension that contradicts the format."""
+    ext = Path(path).suffix.lower()
+    expected = expected_ext.lower()
+    if ext not in CONTRADICTORY_OUTPUT_EXTENSIONS or ext == expected:
+        return
+
+    if ext in SUPPORTED_IMAGE_EXTENSIONS:
+        detail = "an image input extension"
+    else:
+        detail = "a different output format extension"
+    raise OutputPathError(
+        f"Output path has a contradictory extension: {path!r} ends in "
+        f"{ext!r} ({detail}), but the requested output format is "
+        f"{expected.lstrip('.')}. Use a {expected} path or change the "
+        f"requested output format."
+    )
+
+
+def validate_output_not_input(
+    output_path: str, input_paths: Iterable[str], *,
+    label: str = "Output path",
+) -> None:
+    """Raise if an output path resolves to any input file."""
+    if isinstance(input_paths, (str, os.PathLike)):
+        input_paths = [input_paths]
+
+    output_key = _resolved_path_key(output_path)
+    for input_path in input_paths:
+        if not input_path:
+            continue
+        if output_key == _resolved_path_key(input_path):
+            raise OutputPathError(
+                f"{label} resolves to an input file: {output_path!r} -> "
+                f"{input_path!r}. Refusing to overwrite an input; choose "
+                f"a different output path."
+            )
+        try:
+            if os.path.exists(output_path) and os.path.samefile(
+                output_path, input_path,
+            ):
+                raise OutputPathError(
+                    f"{label} resolves to an input file: {output_path!r} -> "
+                    f"{input_path!r}. Refusing to overwrite an input; choose "
+                    f"a different output path."
+                )
+        except (OSError, ValueError):
+            pass
+
+
+def validate_output_path(
+    path: str, expected_ext: str = ".pdf",
+    input_paths: Optional[Iterable[str]] = None,
+) -> str:
     """Check that the output path is valid (parent exists, is writable).
 
-    Returns the resolved absolute path. A mismatched extension only logs
-    a warning since the file is still written in the requested format.
-    Raises OutputPathError on failure.
+    Returns the resolved absolute path. Known contradictory output/image
+    extensions and output paths that resolve to an input file raise
+    OutputPathError. Unknown or missing extensions only log a warning since
+    the file is still written in the requested format.
     """
     if not path or not isinstance(path, str):
         raise OutputPathError("No output path provided.")
@@ -117,6 +186,9 @@ def validate_output_path(path: str, expected_ext: str = ".pdf") -> str:
         )
 
     ext = p.suffix.lower()
+    validate_output_extension(path, expected_ext)
+    if input_paths:
+        validate_output_not_input(path, input_paths)
     if ext != expected_ext.lower():
         log.warning(
             f"Output path does not have the {expected_ext} extension "
@@ -331,6 +403,9 @@ def validate_all(
     """
     input_abs = validate_input_file(input_path)
     validate_tesseract_languages(lang)
-    output_abs = validate_output_path(output_path, expected_ext=f".{output_format}")
+    output_abs = validate_output_path(
+        output_path, expected_ext=f".{output_format}",
+        input_paths=[input_abs],
+    )
     validate_image_readable(input_abs)
     return input_abs, output_abs

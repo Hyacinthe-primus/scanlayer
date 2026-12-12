@@ -29,6 +29,19 @@
 - Missing `osd.traineddata` remains non-blocking, but its warning now names
   the missing OSD data instead of only suggesting sparse text.
 
+### Output format/extension validation
+
+- Known output extensions (`.pdf`, `.txt`, `.json`, `.tsv`, `.hocr`) and all
+  supported image input extensions now contradict the requested output format
+  when they do not match it. They are rejected with `OutputPathError` before
+  OCR, PDF rasterization, or output writing (CLI exit code `1`).
+- Unknown or missing output extensions remain allowed and still produce a
+  warning; uppercase extensions continue to be accepted.
+- An output path that resolves to any input file is now rejected before
+  processing, including Windows case-insensitive paths and hard links or
+  symlinks identified by `samefile`. This also applies to the debug image path.
+- Low-level PDF builders and the existing overwrite policy are unchanged.
+
 ## 1.3.0 — Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving

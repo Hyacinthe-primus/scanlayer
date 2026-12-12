@@ -121,12 +121,10 @@ def test_validate_output_path_parent_not_writable_raises(tmp_path, monkeypatch):
         validate_output_path(str(out))
 
 
-def test_validate_output_path_mismatched_extension_warns_not_raises(tmp_path, caplog):
+def test_validate_output_path_known_contradictory_extension_raises(tmp_path):
     out = tmp_path / "out.txt"
-    with caplog.at_level("WARNING"):
-        resolved = validate_output_path(str(out), expected_ext=".pdf")
-    assert "does not have the .pdf extension" in caplog.text
-    assert os.path.normcase(resolved) == os.path.normcase(str(out.resolve()))
+    with pytest.raises(OutputPathError, match="contradictory extension"):
+        validate_output_path(str(out), expected_ext=".pdf")
 
 
 def test_validate_output_path_returns_resolved_absolute_path(tmp_path):
