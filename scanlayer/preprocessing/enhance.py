@@ -128,11 +128,19 @@ def _fix_gross_orientation(image: Image.Image) -> tuple[Image.Image, int]:
         rotate = int(osd.get("rotate", 0))
         confidence = float(osd.get("orientation_conf", 0))
     except pytesseract.TesseractError as exc:
-        log_warning(
-            log,
-            f"OSD unavailable (page too text-sparse?), "
-            f"orientation not corrected. Detail: {exc}"
-        )
+        detail = str(exc)
+        if "osd.traineddata" in detail or "Failed loading language 'osd'" in detail:
+            log_warning(
+                log,
+                "OSD unavailable: osd.traineddata is missing from the "
+                "effective tessdata directory; orientation not corrected."
+            )
+        else:
+            log_warning(
+                log,
+                f"OSD unavailable (page too text-sparse?), "
+                f"orientation not corrected. Detail: {exc}"
+            )
         return image, 0
     except RuntimeError as exc:
         log_warning(

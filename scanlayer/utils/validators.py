@@ -8,7 +8,12 @@ are missing. Each validator raises a specific ValidationError subclass.
 from __future__ import annotations
 
 import os
+import re
+import subprocess
+import sys
+import threading
 from pathlib import Path
+from typing import Optional
 
 from scanlayer import config
 from scanlayer.utils.logger import get_logger
@@ -42,7 +47,9 @@ SUPPORTED_IMAGE_EXTENSIONS = {
     ".gif", ".webp", ".jp2", ".j2k",
 }
 
-_COMMON_LANG_FILES = {"eng.traineddata", "fra.traineddata", "osd.traineddata"}
+_LANGUAGE_LIST_CACHE: dict[tuple[str, Optional[str]], frozenset[str]] = {}
+_LANGUAGE_LIST_CACHE_LOCK = threading.Lock()
+_LANGUAGE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_./\\-]+$")
 
 
 def validate_input_file(path: str) -> str:
@@ -160,13 +167,142 @@ def validate_tesseract_environment() -> None:
             raise TesseractEnvironmentError(
                 f"Configured tessdata directory does not exist: {td}"
             )
-        present = {f.name for f in td.glob("*.traineddata")}
-        missing_common = _COMMON_LANG_FILES - present
-        if missing_common:
-            log.warning(
-                f"Missing tessdata for: {', '.join(sorted(missing_common))}. "
-                f"OCR in those languages will fail."
-            )
+
+
+def _hidden_console_kwargs() -> dict:
+    """Match the OCR subprocess hidden-console behavior on Windows."""
+    if sys.platform != "win32":
+        return {}
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = subprocess.SW_HIDE
+    return {"startupinfo": startupinfo}
+
+
+def _language_cache_key() -> tuple[str, Optional[str]]:
+    return (config.TESSERACT_CMD, config.TESSDATA_DIR)
+
+
+def _parse_language_list(text: str) -> frozenset[str]:
+    return frozenset(
+        line.strip()
+        for line in text.splitlines()
+        if _LANGUAGE_TOKEN_RE.match(line.strip())
+    )
+
+
+def _list_tesseract_languages() -> frozenset[str]:
+    """Run ``tesseract --list-langs`` with the configured executable/tessdata."""
+    cmd = [config.TESSERACT_CMD, "--list-langs"]
+    if config.TESSDATA_DIR:
+        cmd.extend(["--tessdata-dir", config.TESSDATA_DIR])
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=config.OCR_TIMEOUT_SECONDS,
+            **_hidden_console_kwargs(),
+        )
+    except FileNotFoundError as exc:
+        raise TesseractEnvironmentError(
+            f"Tesseract not found while checking language packs: "
+            f"{config.TESSERACT_CMD}"
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise TesseractEnvironmentError(
+            f"Timed out after {config.OCR_TIMEOUT_SECONDS}s while listing "
+            f"Tesseract languages with {config.TESSERACT_CMD}."
+        ) from exc
+
+    detail = (proc.stderr or proc.stdout or "").strip()
+    if proc.returncode != 0:
+        raise TesseractEnvironmentError(
+            f"Could not list installed Tesseract languages "
+            f"(exit code {proc.returncode}): {detail}"
+        )
+
+    languages = _parse_language_list(proc.stdout or "")
+    if not languages:
+        # A few Tesseract builds print the list on stderr instead.
+        languages = _parse_language_list(proc.stderr or "")
+    if not languages:
+        raise TesseractEnvironmentError(
+            "Tesseract returned no installed languages from --list-langs. "
+            f"Executable: {config.TESSERACT_CMD}. Detail: {detail}"
+        )
+    return frozenset(languages)
+
+
+def _available_languages(*, refresh: bool) -> frozenset[str]:
+    key = _language_cache_key()
+    if not refresh:
+        with _LANGUAGE_LIST_CACHE_LOCK:
+            cached = _LANGUAGE_LIST_CACHE.get(key)
+        if cached is not None:
+            return cached
+
+    languages = _list_tesseract_languages()
+    with _LANGUAGE_LIST_CACHE_LOCK:
+        _LANGUAGE_LIST_CACHE[key] = languages
+    return languages
+
+
+def _requested_language_names(lang: Optional[str]) -> tuple[str, set[str]]:
+    requested_text = lang or config.DEFAULT_OCR_LANG
+    requested = {
+        part.strip() for part in requested_text.split("+") if part.strip()
+    }
+    if not requested:
+        raise TesseractEnvironmentError(
+            f"No Tesseract language specified in {requested_text!r}."
+        )
+    return requested_text, requested
+
+
+def _missing_language_message(
+    missing: set[str], requested_text: str,
+) -> str:
+    missing_list = ", ".join(sorted(missing))
+    missing_files = ", ".join(
+        f"{name}.traineddata" for name in sorted(missing)
+    )
+    tessdata = config.TESSDATA_DIR or "Tesseract's default tessdata directory"
+    return (
+        f"Tesseract language pack(s) not available: {missing_list}.\n"
+        f"Requested: {requested_text}\n"
+        f"Effective Tesseract: {config.TESSERACT_CMD}\n"
+        f"Effective tessdata: {tessdata}\n"
+        f"Install the missing file(s) ({missing_files}) there, or choose "
+        f"installed languages with --lang."
+    )
+
+
+def validate_tesseract_languages(lang: Optional[str] = None) -> None:
+    """Require every requested Tesseract language pack to be installed.
+
+    Uses the same ``TESSERACT_CMD`` and ``TESSDATA_DIR`` as the OCR call.
+    The language list is cached per configured executable/tessdata pair.
+    A cached miss is refreshed once before raising, so installing a pack
+    after the first failure is picked up without restarting the process.
+    """
+    validate_tesseract_environment()
+    requested_text, requested = _requested_language_names(lang)
+
+    available = _available_languages(refresh=False)
+    missing = requested - available
+    if missing:
+        # Re-read once: the pack may have been installed after the cache
+        # was populated (or after the previous failure).
+        available = _available_languages(refresh=True)
+        missing = requested - available
+    if missing:
+        raise TesseractEnvironmentError(
+            _missing_language_message(missing, requested_text)
+        )
 
 
 def validate_image_readable(path: str) -> None:
@@ -186,14 +322,15 @@ def validate_image_readable(path: str) -> None:
 
 
 def validate_all(
-    input_path: str, output_path: str, output_format: str = "pdf"
+    input_path: str, output_path: str, output_format: str = "pdf",
+    lang: Optional[str] = None,
 ) -> tuple[str, str]:
     """Run all validations in order of fastest first.
 
     Returns (input_abs, output_abs) if everything is OK.
     """
     input_abs = validate_input_file(input_path)
-    validate_tesseract_environment()
+    validate_tesseract_languages(lang)
     output_abs = validate_output_path(output_path, expected_ext=f".{output_format}")
     validate_image_readable(input_abs)
     return input_abs, output_abs

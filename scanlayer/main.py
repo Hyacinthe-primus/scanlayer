@@ -40,7 +40,7 @@ from scanlayer.utils.validators import (
     validate_image_readable,
     validate_input_file,
     validate_output_path,
-    validate_tesseract_environment,
+    validate_tesseract_languages,
 )
 
 
@@ -401,7 +401,9 @@ def convert(
     log = get_logger("main")
     t0 = time.perf_counter()
 
-    input_abs, output_abs = validate_all(input_path, output_path, output_format)
+    input_abs, output_abs = validate_all(
+        input_path, output_path, output_format, lang=lang,
+    )
 
     _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
@@ -845,6 +847,8 @@ def plan_batch(
                         raise ValueError(
                             "plan_batch() needs a temporary directory for merge PDF input"
                         )
+                    # Validate before _expand_pdf_input() rasterizes anything.
+                    validate_tesseract_languages(options.lang)
                     stem = os.path.splitext(os.path.basename(source))[0]
                     page_inputs = _expand_pdf_input(
                         source, options.dpi, tmp_dir,
@@ -908,6 +912,9 @@ def _execute_job(
     input_path = job.input_path
     got_page = False
     try:
+        # Preflight before _PdfPageCache.get() can rasterize a page. Normal
+        # batch entry points validate globally; this also covers execute_plan().
+        validate_tesseract_languages(options.lang)
         if page_cache is not None:
             input_path = page_cache.get(job.page_number)
             got_page = True
@@ -1029,8 +1036,8 @@ def _process_page_for_merge(
 
     log = get_logger("main")
     input_abs = validate_input_file(input_path)
+    validate_tesseract_languages(lang)
     validate_image_readable(input_abs)
-    validate_tesseract_environment()
 
     _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
@@ -1193,8 +1200,9 @@ def convert_merge(
 ) -> ConversionResult:
     """Combine several images into one multi-page searchable PDF.
 
-    PDF-only. Raises BlankPageDetectedError if any page is blank and
-    force=False.
+    PDF-only. Raises TesseractEnvironmentError before loading any image if
+    Tesseract or a requested language pack is missing. Raises
+    BlankPageDetectedError if any page is blank and force=False.
 
     workers: pages processed concurrently, 1 to config.MERGE_WORKERS_LIMIT
         (4). None uses config.MERGE_WORKERS (default 3). 1 processes one
@@ -1211,6 +1219,7 @@ def convert_merge(
     t0 = time.perf_counter()
 
     output_abs = validate_output_path(output_path, expected_ext=".pdf")
+    validate_tesseract_languages(lang)
 
     pages = []
     total_words = 0
@@ -1348,7 +1357,9 @@ def convert_batch(
         The global OCR semaphore remains the Tesseract ceiling.
     verbose/quiet: set log level for the call; restored afterward.
 
-    Never raises for per-file failures. Check BatchResult.failures.
+    Raises TesseractEnvironmentError before any job or PDF rasterization if
+    Tesseract or a requested language pack is missing. Never raises for
+    per-file failures. Check BatchResult.failures.
     """
     if verbose and quiet:
         raise ValueError("convert_batch(): verbose and quiet are mutually exclusive.")
@@ -1363,6 +1374,8 @@ def convert_batch(
         )
     if not merge:
         _resolve_batch_workers(batch_workers, os.cpu_count() or 1)
+    # Global preflight: fail before plan_batch() can rasterize PDF pages.
+    validate_tesseract_languages(lang)
     if verbose:
         log_context = temporary_log_level("DEBUG")
     elif quiet:

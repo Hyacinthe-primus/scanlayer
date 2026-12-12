@@ -42,7 +42,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "  0 = success\n"
             "  1 = user error (file not found, invalid format, blank page "
             "without --force...)\n"
-            "  2 = environment error (Tesseract missing...)\n"
+            "  2 = environment error (Tesseract or a requested language "
+            "pack missing...)\n"
             "  3 = unexpected error (bug)\n"
             "  4 = processing error (OCR/PDF stage failed for a real reason)\n"
             "  5 = partial batch failure (multiple inputs, some failed)\n"
@@ -106,7 +107,8 @@ def _build_parser() -> argparse.ArgumentParser:
     ocr_group.add_argument(
         "--lang", default=None,
         help="Tesseract language(s), e.g. fra, eng, fra+eng "
-             "(default: fra+eng)",
+             "(default: fra+eng). Every requested pack must be installed; "
+             "missing packs are rejected before processing.",
     )
     ocr_group.add_argument(
         "--dpi", type=int, default=None,
@@ -205,10 +207,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true",
         help="Validate the batch without running OCR or writing any "
              "output: checks inputs exist and are readable, Tesseract "
-             "is reachable, and output paths are writable. Exits with "
-             "the same codes as a normal run, so scripts can fail "
-             "fast before paying for OCR. Combine with --merge to "
-             "validate a merge run instead.",
+             "and every requested language pack are available, and "
+             "output paths are writable. Exits with the same codes as "
+             "a normal run, so scripts can fail fast before paying for "
+             "OCR. Combine with --merge to validate a merge run instead.",
     )
     diag_group.add_argument(
         "-v", "--verbose", action="store_true",

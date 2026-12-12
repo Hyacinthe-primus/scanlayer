@@ -200,19 +200,6 @@ def test_validate_tesseract_environment_missing_tessdata_dir_raises(tmp_path, mo
         validate_tesseract_environment()
 
 
-def test_validate_tesseract_environment_missing_lang_files_warns(tmp_path, monkeypatch, caplog):
-    fake = tmp_path / "tesseract"
-    fake.write_bytes(b"")
-    tessdata = tmp_path / "tessdata"
-    tessdata.mkdir()
-    monkeypatch.setattr(config, "TESSERACT_CMD", str(fake))
-    monkeypatch.setattr(os, "access", lambda *a, **kw: True)
-    monkeypatch.setattr(config, "TESSDATA_DIR", str(tessdata))
-    with caplog.at_level("WARNING"):
-        validate_tesseract_environment()  # must not raise
-    assert "Missing tessdata" in caplog.text
-
-
 # --------------------------------------------------------------------
 # validate_all
 # --------------------------------------------------------------------
@@ -237,6 +224,10 @@ def test_validate_all_returns_resolved_paths(tmp_path, monkeypatch):
 
     monkeypatch.setattr(config, "TESSERACT_CMD", "tesseract")
     monkeypatch.setattr(shutil, "which", lambda *_a, **_kw: "/usr/bin/tesseract")
+    monkeypatch.setattr(
+        "scanlayer.utils.validators.validate_tesseract_languages",
+        lambda lang=None: None,
+    )
 
     input_abs, output_abs = validate_all(str(src), str(out))
     assert os.path.isabs(input_abs)

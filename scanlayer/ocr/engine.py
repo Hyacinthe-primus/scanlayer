@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ from PIL import Image
 from scanlayer import config
 from scanlayer.utils.errors import OCRProcessingError
 from scanlayer.utils.logger import get_logger, log_warning, stage_timer
+from scanlayer.utils.validators import validate_tesseract_languages
 
 log = get_logger(__name__)
 
@@ -97,6 +99,10 @@ def _is_printable(text: str) -> bool:
         if cat[0] == "C":  # Cc, Cf, Cs, Co, Cn
             return False
     return True
+
+
+def _requested_language_names(lang: str) -> set[str]:
+    return {part.strip() for part in lang.split("+") if part.strip()}
 
 
 def _tesseract_command(
@@ -182,9 +188,19 @@ def _run_tesseract_tsv(
                 "large/noisy, or the Tesseract binary is stuck."
             ) from exc
 
+        message = (proc.stderr or proc.stdout or "").strip()
         if proc.returncode != 0:
-            message = (proc.stderr or proc.stdout or "").strip()
             raise pytesseract.TesseractError(proc.returncode, message)
+
+        # Tesseract can exit 0 while silently skipping a requested language
+        # (for example "fra+missing": it loads fra, warns about missing, and
+        # returns success). Treat a failed requested language as a failure.
+        if "Failed loading language" in message:
+            failed = set(re.findall(
+                r"Failed loading language '([^']+)'", message,
+            ))
+            if not failed or failed & _requested_language_names(lang):
+                raise pytesseract.TesseractError(proc.returncode or 1, message)
 
         if not os.path.exists(tsv_path):
             raise OCRProcessingError(
@@ -428,9 +444,12 @@ def extract_words(
     run at the same time. When omitted, the process-wide get_ocr_slots()
     budget is used. It never changes which result is selected.
 
-    Raises OCRProcessingError if every PSM candidate fails.
+    Raises TesseractEnvironmentError before OCR if Tesseract or a requested
+    language pack is missing. Raises OCRProcessingError if every PSM
+    candidate fails.
     """
     lang = lang or config.DEFAULT_OCR_LANG
+    validate_tesseract_languages(lang)
     wl = char_whitelist if char_whitelist is not None else config.TESSERACT_CHAR_WHITELIST
     bl = char_blacklist if char_blacklist is not None else config.TESSERACT_CHAR_BLACKLIST
 

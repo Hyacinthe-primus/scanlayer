@@ -20,7 +20,7 @@ from scanlayer.utils.validators import (
     validate_image_readable,
     validate_input_file,
     validate_output_path,
-    validate_tesseract_environment,
+    validate_tesseract_languages,
 )
 
 EXIT_OK = 0
@@ -92,7 +92,6 @@ def _dry_run_validate_job(job, output_format: str) -> None:
         input_abs = validate_input_file(job.source_path)
     else:
         input_abs = validate_input_file(job.input_path)
-    validate_tesseract_environment()
     if job.output_dir is not None:
         _check_output_folder_creatable(job.output_dir)
     else:
@@ -110,6 +109,12 @@ def _run_dry_run(plan, args: argparse.Namespace, log) -> int:
     """
     total = len(plan.jobs) + len(plan.failures)
 
+    try:
+        validate_tesseract_languages(args.lang)
+    except ValidationError as exc:
+        log_error(log, f"dry-run: {exc}")
+        return _exit_code_for(exc)
+
     if args.merge:
         if plan.failures:
             path, exc = plan.failures[0]
@@ -120,12 +125,6 @@ def _run_dry_run(plan, args: argparse.Namespace, log) -> int:
         except ValidationError as exc:
             log_error(log, f"'--output': {exc}")
             return _exit_code_for(exc)
-        try:
-            validate_tesseract_environment()
-        except ValidationError as exc:
-            log_error(log, f"'--merge': {exc}")
-            return _exit_code_for(exc)
-
         for job in plan.jobs:
             try:
                 if job.page_number is not None:

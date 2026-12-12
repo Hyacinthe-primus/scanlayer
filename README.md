@@ -145,9 +145,16 @@ scanlayer invoice.jpg -o invoice.json --format json
 scanlayer invoice.jpg --debug-image
 
 # Validate a batch before spending time on OCR: files exist,
-# Tesseract reachable, output paths writable
+# Tesseract reachable, requested language packs installed,
+# output paths writable
 scanlayer *.jpg -o ./converted/ --dry-run
 ```
+
+Every requested `--lang` pack is checked before any image is loaded or PDF
+page is rasterized. If one is missing, the run stops with an environment
+error (CLI exit code `2`) in single, batch, merge, and `--dry-run` modes.
+`--dry-run` therefore catches a missing language pack without touching the
+inputs.
 
 ```python
 import scanlayer

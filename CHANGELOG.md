@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Language-pack preflight
+
+- Added a strict Tesseract language-pack preflight using
+  `tesseract --list-langs` with the same executable and tessdata
+  configuration as OCR.
+- Every requested language in `--lang` / `lang=` must be installed. A missing
+  pack now stops the run before image loading, OCR, output writing, or PDF
+  rasterization, including batch, merge, `--dry-run`, and direct
+  `extract_words()` calls.
+- Missing language packs are reported as `TesseractEnvironmentError` and map
+  to CLI exit code `2` (environment error), including batch and merge runs.
+  Previously a missing language surfaced later as `OCRProcessingError` during
+  OCR.
+- `convert_batch()` now raises `TesseractEnvironmentError` globally before
+  processing any job instead of returning per-file failures containing
+  `OCRProcessingError`.
+- The language list is cached per `(TESSERACT_CMD, TESSDATA_DIR)` and
+  refreshed once before a missing-language error is raised, so installing a
+  pack after the first failure is picked up without restarting.
+- Added a stderr safety net: if Tesseract exits `0` but reports that a
+  requested language failed to load, the OCR pass now fails instead of
+  silently continuing with the remaining languages.
+- Removed the old hard-coded `eng`/`fra` missing-tessdata warning; the new
+  check covers the requested languages and the effective tessdata directory.
+- Missing `osd.traineddata` remains non-blocking, but its warning now names
+  the missing OSD data instead of only suggesting sparse text.
+
 ## 1.3.0 — Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving

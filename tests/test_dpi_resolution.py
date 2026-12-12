@@ -83,7 +83,7 @@ def test_convert_rejects_invalid_explicit_dpi(monkeypatch, tmp_path):
     output = str(tmp_path / "out.pdf")
     monkeypatch.setattr(
         main_module, "validate_all",
-        lambda input_path, output_path, output_format: (source, output),
+        lambda input_path, output_path, output_format, lang=None: (source, output),
     )
 
     with pytest.raises(ValueError, match="positive integer"):
@@ -98,7 +98,7 @@ def test_convert_resolves_dpi_for_preprocess_and_pdf(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         main_module, "validate_all",
-        lambda input_path, output_path, output_format: (source, output),
+        lambda input_path, output_path, output_format, lang=None: (source, output),
     )
 
     def fake_preprocess(image, dpi, orientation=None):
@@ -135,7 +135,7 @@ def test_merge_path_resolves_dpi(monkeypatch, tmp_path):
     source = _text_image(tmp_path / "phone72.jpg", 72)
     seen = {}
 
-    monkeypatch.setattr(main_module, "validate_tesseract_environment", lambda: None)
+    monkeypatch.setattr(main_module, "validate_tesseract_languages", lambda lang=None: None)
 
     def fake_preprocess(image, dpi, orientation=None):
         seen["preprocess"] = dpi
