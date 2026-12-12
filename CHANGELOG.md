@@ -42,6 +42,13 @@
   symlinks identified by `samefile`. This also applies to the debug image path.
 - Low-level PDF builders and the existing overwrite policy are unchanged.
 
+### PDF rasterizer preflight
+
+- `--dry-run` now validates that `pdftoppm` is available whenever PDF input is
+  planned, even when `pypdf` provides page counts. Missing Poppler is reported
+  as an environment error (CLI exit code `2`) before conversion instead of
+  being deferred to the real run.
+
 ## 1.3.0 — Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving

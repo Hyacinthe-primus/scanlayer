@@ -33,6 +33,7 @@ from scanlayer.utils.errors import BlankPageDetectedError
 from scanlayer.utils.logger import get_logger, log_success, log_warning, temporary_log_level
 from scanlayer.utils.resources import temporary_cv2_threads
 from scanlayer.utils.validators import (
+    POPPLER_REQUIRED_MESSAGE,
     DependencyError,
     InputFileError,
     OutputPathError,
@@ -42,6 +43,7 @@ from scanlayer.utils.validators import (
     validate_output_extension,
     validate_output_not_input,
     validate_output_path,
+    validate_pdf_rasterizer,
     validate_tesseract_languages,
 )
 
@@ -664,15 +666,7 @@ def _rasterize_pdf_pages(
     prefix = os.path.join(job_dir, "page")
 
     try:
-        executable = shutil.which("pdftoppm")
-        if not executable:
-            raise DependencyError(
-                "PDF input requires poppler-utils (the 'pdftoppm'/'pdfinfo' "
-                "binaries) on PATH. 'pip install pdf2image' alone is not "
-                "enough, poppler is a separate system package "
-                "(apt install poppler-utils / brew install poppler / "
-                "download poppler for Windows and add it to PATH)."
-            )
+        executable = validate_pdf_rasterizer()
 
         cmd = [
             executable,
@@ -685,13 +679,7 @@ def _rasterize_pdf_pages(
         try:
             proc = _run_pdftoppm(cmd)
         except FileNotFoundError as exc:
-            raise DependencyError(
-                "PDF input requires poppler-utils (the 'pdftoppm'/'pdfinfo' "
-                "binaries) on PATH. 'pip install pdf2image' alone is not "
-                "enough, poppler is a separate system package "
-                "(apt install poppler-utils / brew install poppler / "
-                "download poppler for Windows and add it to PATH)."
-            ) from exc
+            raise DependencyError(POPPLER_REQUIRED_MESSAGE) from exc
 
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip()

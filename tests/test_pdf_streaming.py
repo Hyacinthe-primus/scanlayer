@@ -19,6 +19,7 @@ from scanlayer.main import (
     execute_plan,
     plan_batch,
 )
+from scanlayer.utils import validators
 from scanlayer.utils.validators import InputFileError, OutputPathError
 
 from .conftest import requires_tesseract
@@ -167,7 +168,7 @@ def test_rasterization_missing_poppler_cleans_directory(monkeypatch, tmp_path):
     pdf = _dummy_pdf(tmp_path / "report.pdf")
     target = tmp_path / "pages"
     target.mkdir()
-    monkeypatch.setattr(main_module.shutil, "which", lambda name: None)
+    monkeypatch.setattr(validators.shutil, "which", lambda name: None)
 
     with pytest.raises(main_module.DependencyError):
         _rasterize_pdf_page(pdf, 1, 300, str(target))

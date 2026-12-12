@@ -20,6 +20,7 @@ from scanlayer.utils.validators import (
     validate_image_readable,
     validate_input_file,
     validate_output_path,
+    validate_pdf_rasterizer,
     validate_tesseract_languages,
 )
 
@@ -89,7 +90,8 @@ def _check_output_folder_creatable(folder: str) -> None:
 def _dry_run_validate_job(job, output_format: str) -> None:
     """Validate one planned job without writing anything."""
     if job.page_number is not None:
-        input_abs = validate_input_file(job.source_path)
+        validate_pdf_rasterizer()
+        input_abs = validate_input_file(job.source_path, allow_pdf=True)
     else:
         input_abs = validate_input_file(job.input_path)
     if job.output_dir is not None:
@@ -125,10 +127,12 @@ def _run_dry_run(plan, args: argparse.Namespace, log) -> int:
         except ValidationError as exc:
             log_error(log, f"'--output': {exc}")
             return _exit_code_for(exc)
+
         for job in plan.jobs:
             try:
                 if job.page_number is not None:
-                    validate_input_file(job.source_path)
+                    validate_pdf_rasterizer()
+                    validate_input_file(job.source_path, allow_pdf=True)
                 else:
                     input_abs = validate_input_file(job.input_path)
                     validate_image_readable(input_abs)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -42,6 +43,27 @@ class DependencyError(ValidationError):
     """A required Python dependency is not installed or broken."""
 
 
+POPPLER_REQUIRED_MESSAGE = (
+    "PDF input requires poppler-utils (the 'pdftoppm'/'pdfinfo' "
+    "binaries) on PATH. 'pip install pdf2image' alone is not "
+    "enough, poppler is a separate system package "
+    "(apt install poppler-utils / brew install poppler / "
+    "download poppler for Windows and add it to PATH)."
+)
+
+
+def validate_pdf_rasterizer() -> str:
+    """Return pdftoppm if available, else raise an actionable error.
+
+    Poppler page counting may be bypassed by the optional pypdf fast path,
+    but actual PDF conversion always needs the rasterizer.
+    """
+    executable = shutil.which("pdftoppm")
+    if executable is None:
+        raise DependencyError(POPPLER_REQUIRED_MESSAGE)
+    return executable
+
+
 SUPPORTED_IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp",
     ".gif", ".webp", ".jp2", ".j2k",
@@ -57,8 +79,12 @@ _LANGUAGE_LIST_CACHE_LOCK = threading.Lock()
 _LANGUAGE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_./\\-]+$")
 
 
-def validate_input_file(path: str) -> str:
+def validate_input_file(path: str, *, allow_pdf: bool = False) -> str:
     """Check that the input file exists, is readable, and has a recognized extension.
+
+    ``allow_pdf`` is for PDF page jobs, where poppler handles the input and
+    the image-extension warning would be misleading. It does not make PDFs
+    valid inputs for the image-only converter.
 
     Returns the resolved absolute path. Raises InputFileError on failure.
     """
@@ -81,7 +107,9 @@ def validate_input_file(path: str) -> str:
         )
 
     ext = p.suffix.lower()
-    if ext not in SUPPORTED_IMAGE_EXTENSIONS:
+    if ext not in SUPPORTED_IMAGE_EXTENSIONS and not (
+        allow_pdf and ext == ".pdf"
+    ):
         log.warning(
             f"Extension '{ext}' not in the supported list "
             f"({', '.join(sorted(SUPPORTED_IMAGE_EXTENSIONS))}). "
@@ -221,7 +249,6 @@ def validate_tesseract_environment() -> None:
                 f"Tesseract is not executable: {cmd} (permissions)"
             )
     else:
-        import shutil
         resolved = shutil.which("tesseract")
         if resolved is None:
             raise TesseractEnvironmentError(
