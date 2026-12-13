@@ -50,6 +50,7 @@ each other to pick the most confident result.
 | **Five output formats** | Searchable `pdf`, or raw `txt` / `json` / `tsv` / `hocr` |
 | **Real column detection** | Two-column articles/letters read in correct order, not interleaved |
 | **Batch, merge, native PDF input** | Convert a folder with bounded batch workers, merge pages into one PDF, or `--dry-run` a batch before spending time on OCR |
+| **Multi-frame TIFF** | Multi-page TIFF frames become pages/outputs; animated GIFs are rejected, static GIFs work |
 | **Incremental PDF pages** | Normal batch PDFs are rasterized page-by-page, keeping memory bounded by active workers |
 | **One configuration surface** | `configure()`, a JSON/YAML profile, or CLI flags, documented precedence |
 | **Debug overlay** | `--debug-image` draws every word, color-coded by confidence |

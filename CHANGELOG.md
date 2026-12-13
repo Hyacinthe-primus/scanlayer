@@ -63,7 +63,20 @@
   OSD gross rotation is skipped, while fine deskew still runs. Images without
   EXIF or with orientation tag `1` keep the existing OSD behavior.
 
-## 1.3.0 — Performance optimization release
+### Multi-frame TIFF input
+
+- Multi-page TIFF inputs now expand one frame per logical page. Batch and
+  `--dry-run` produce one job per frame; non-merge outputs use the existing
+  `name_pN.ext` naming, and merge includes every frame in input order then
+  frame order.
+- Direct `convert()` rejects multi-frame images with an actionable
+  `InputFileError`; `convert_merge()` expands all frames directly.
+- Frame-specific DPI/EXIF are honored.
+- Animated GIFs are rejected before processing with a clear `InputFileError`;
+  static GIFs continue to work. Animated GIF frame expansion was not enabled
+  because GIF disposal/transparency handling needs a separate quality policy.
+
+## 1.3.0 - Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving
 OCR accuracy, PDF output quality, page ordering, batch behavior, and public APIs.

@@ -118,6 +118,54 @@ class BatchJob:
     source_path: str
     page_number: Optional[int] = None
     output_dir: Optional[str] = None
+    frame_number: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class _ImageFrameInfo:
+    n_frames: int
+    is_animated: bool
+    image_format: str
+
+
+def _image_frame_info(path: str) -> _ImageFrameInfo:
+    """Read frame metadata without decoding pixels."""
+    try:
+        with Image.open(path) as img:
+            n_frames = int(getattr(img, "n_frames", 1) or 1)
+            is_animated = bool(getattr(img, "is_animated", n_frames > 1))
+            image_format = (img.format or "").upper()
+    except Exception as exc:
+        raise InputFileError(
+            f"Could not read image frames from '{path}': "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+    if n_frames < 1:
+        n_frames = 1
+    return _ImageFrameInfo(
+        n_frames=n_frames,
+        is_animated=is_animated,
+        image_format=image_format,
+    )
+
+
+def _reject_animated_gif(path: str, frame_info: _ImageFrameInfo) -> None:
+    if frame_info.image_format == "GIF" and frame_info.n_frames > 1:
+        raise InputFileError(
+            f"Animated GIF input is not supported: '{path}' contains "
+            f"{frame_info.n_frames} frames. Use a static GIF, or split the "
+            f"frames into separate images before processing."
+        )
+
+
+def _copy_image_frame(img: Image.Image) -> Image.Image:
+    """Copy the current frame, compositing transparency onto white."""
+    frame = img.copy()
+    if "transparency" in img.info or frame.mode in ("RGBA", "LA"):
+        rgba = frame.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(background, rgba).convert("RGB")
+    return frame
 
 
 @dataclass
@@ -253,13 +301,13 @@ def _normalize_input_paths(inputs: "str | list[str]") -> list[str]:
     return normalized
 
 
-def _pdf_page_logical_path(
-    pdf_path: str, page_number: int, output_format: str
+def _page_logical_path(
+    source_path: str, page_number: int, output_format: str
 ) -> str:
-    """Synthetic page path used only for output naming/planning."""
-    stem = os.path.splitext(os.path.basename(pdf_path))[0]
+    """Synthetic page/frame path used only for output naming/planning."""
+    stem = os.path.splitext(os.path.basename(source_path))[0]
     return os.path.join(
-        os.path.dirname(os.path.abspath(pdf_path)),
+        os.path.dirname(os.path.abspath(source_path)),
         f"{stem}_p{page_number}.{output_format}",
     )
 
@@ -408,10 +456,14 @@ def convert(
     orientation: "str | float | None" = None,
     output_format: str = "pdf",
     debug_image: bool = False,
+    *,
+    _frame_number: Optional[int] = None,
 ) -> ConversionResult:
     """Convert an image to a searchable PDF or export raw OCR results.
 
     Raises ValidationError if prerequisites are not met.
+    Raises InputFileError for a multi-frame image unless the internal
+    _frame_number is supplied by batch planning.
     Raises BlankPageDetectedError if the image is near-blank and force=False.
 
     orientation: None=auto, "none"=disable, or float degrees (clockwise).
@@ -435,6 +487,24 @@ def convert(
     input_abs, output_abs = validate_all(
         input_path, output_path, output_format, lang=lang,
     )
+    if _frame_number is None:
+        frame_info = _image_frame_info(input_abs)
+        _reject_animated_gif(input_abs, frame_info)
+        if frame_info.n_frames > 1:
+            raise InputFileError(
+                f"'{input_path}' is a {frame_info.n_frames}-frame image; "
+                f"convert() writes one output and cannot represent every "
+                f"frame. Use convert_batch() or the CLI for one output per "
+                f"frame, or convert_merge()/--merge for one multi-page PDF."
+            )
+        frame_number = 1
+    else:
+        frame_number = _frame_number
+        if frame_number < 1:
+            raise InputFileError(
+                f"'{input_path}': frame number must be 1 or greater."
+            )
+
     if debug_image:
         validate_output_not_input(
             _debug_image_path(output_abs), [input_abs],
@@ -443,7 +513,15 @@ def convert(
 
     _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
-        image = img.copy()
+        n_frames = int(getattr(img, "n_frames", 1) or 1)
+        if frame_number > n_frames:
+            raise InputFileError(
+                f"'{input_path}' has {n_frames} frame(s); "
+                f"frame {frame_number} does not exist."
+            )
+        if frame_number > 1:
+            img.seek(frame_number - 1)
+        image = _copy_image_frame(img)
         dpi = resolve_image_dpi(dpi, img.info)
 
     result = preprocess(image, dpi=dpi, orientation=orientation)
@@ -887,7 +965,7 @@ def plan_batch(
                 failures.append((source, exc))
                 continue
             for page_number, page_input in enumerate(page_inputs, start=1):
-                logical = _pdf_page_logical_path(
+                logical = _page_logical_path(
                     source, page_number, options.output_format,
                 )
                 jobs.append(BatchJob(
@@ -897,11 +975,28 @@ def plan_batch(
                     page_number=page_number,
                 ))
         else:
-            jobs.append(BatchJob(
-                input_path=source,
-                output_path=source,
-                source_path=source,
-            ))
+            try:
+                frame_info = _image_frame_info(source)
+            except Exception as exc:
+                failures.append((source, exc))
+                continue
+            _reject_animated_gif(source, frame_info)
+            if frame_info.n_frames > 1:
+                for frame_number in range(1, frame_info.n_frames + 1):
+                    jobs.append(BatchJob(
+                        input_path=source,
+                        output_path=_page_logical_path(
+                            source, frame_number, options.output_format,
+                        ),
+                        source_path=source,
+                        frame_number=frame_number,
+                    ))
+            else:
+                jobs.append(BatchJob(
+                    input_path=source,
+                    output_path=source,
+                    source_path=source,
+                ))
 
     if options.merge:
         return BatchPlan(jobs=jobs, failures=failures)
@@ -928,6 +1023,7 @@ def plan_batch(
             output_path=output_path,
             source_path=job.source_path,
             page_number=job.page_number,
+            frame_number=job.frame_number,
             output_dir=output_dir,
         ))
 
@@ -978,6 +1074,7 @@ def _execute_job(
             orientation=options.orientation,
             output_format=options.output_format,
             debug_image=options.debug_image,
+            _frame_number=job.frame_number,
         )
         return job, result, None
     except Exception as exc:
@@ -1084,6 +1181,7 @@ def _process_page_for_merge(
     orientation: "str | float | None",
     force: bool,
     ocr_slots: Optional[threading.Semaphore] = None,
+    frame_number: Optional[int] = None,
 ):
     """Run preprocessing + OCR for one page of a --merge run.
 
@@ -1099,7 +1197,16 @@ def _process_page_for_merge(
 
     _validate_explicit_dpi(dpi)
     with Image.open(input_abs) as img:
-        image = img.copy()
+        if frame_number is not None:
+            n_frames = int(getattr(img, "n_frames", 1) or 1)
+            if not 1 <= frame_number <= n_frames:
+                raise InputFileError(
+                    f"'{input_path}' has {n_frames} frame(s); "
+                    f"frame {frame_number} does not exist."
+                )
+            if frame_number > 1:
+                img.seek(frame_number - 1)
+        image = _copy_image_frame(img)
         page_dpi = resolve_image_dpi(dpi, img.info)
 
     result = preprocess(image, dpi=page_dpi, orientation=orientation)
@@ -1184,7 +1291,7 @@ def _resolve_merge_workers(workers: Optional[int], page_count: int) -> int:
 
 
 def _process_pages_for_merge(
-    input_paths: list[str],
+    page_refs: list[tuple[str, Optional[int]]],
     workers: int,
     lang: Optional[str],
     dpi: Optional[int],
@@ -1195,7 +1302,7 @@ def _process_pages_for_merge(
 ) -> list:
     """Run preprocessing + OCR for every page of a merge run.
 
-    Returns [(PageInput, stats), ...] in input order, whatever order the
+    Returns [(PageInput, stats), ...] in page order, whatever order the
     pages finish in. If a page fails, the failure of the first bad page in
     input order is raised and pages that have not started yet are dropped.
     With workers == 1 pages are processed one at a time on the calling
@@ -1213,10 +1320,17 @@ def _process_pages_for_merge(
             + ")"
         )
 
+    def _process_ref(input_path: str, frame_number: Optional[int], **kwargs):
+        if frame_number is None:
+            return _process_page_for_merge(input_path, *page_args, **kwargs)
+        return _process_page_for_merge(
+            input_path, *page_args, frame_number=frame_number, **kwargs,
+        )
+
     results: list = []
     if workers <= 1:
-        for input_path in input_paths:
-            page, stats = _process_page_for_merge(input_path, *page_args)
+        for input_path, frame_number in page_refs:
+            page, stats = _process_ref(input_path, frame_number)
             _done(input_path, stats)
             results.append((page, stats))
         return results
@@ -1224,23 +1338,49 @@ def _process_pages_for_merge(
     # Every page already races several Tesseract processes. Use the same
     # process-wide OCR budget as normal conversion.
     ocr_slots = get_ocr_slots()
-    log.info(f"Processing {len(input_paths)} page(s) with {workers} parallel workers.")
+    log.info(
+        f"Processing {len(page_refs)} page(s) with {workers} parallel workers."
+    )
 
     executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="scanlayer-page")
     try:
         futures = [
             executor.submit(
-                _process_page_for_merge, input_path, *page_args, ocr_slots=ocr_slots,
+                _process_ref, input_path, frame_number, ocr_slots=ocr_slots,
             )
-            for input_path in input_paths
+            for input_path, frame_number in page_refs
         ]
-        for input_path, future in zip(input_paths, futures):
+        for (input_path, _frame_number), future in zip(page_refs, futures):
             page, stats = future.result()
             _done(input_path, stats)
             results.append((page, stats))
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
     return results
+
+
+def _image_page_refs(
+    input_paths: list[str],
+) -> list[tuple[str, Optional[int]]]:
+    """Expand direct merge inputs into ordered (path, frame) page refs."""
+    refs: list[tuple[str, Optional[int]]] = []
+    for path in input_paths:
+        try:
+            frame_info = _image_frame_info(path)
+        except InputFileError:
+            # Let the normal per-page validation report a missing/corrupt
+            # input rather than treating it as a multi-frame error here.
+            refs.append((path, None))
+            continue
+        _reject_animated_gif(path, frame_info)
+        if frame_info.n_frames > 1:
+            refs.extend(
+                (path, frame_number)
+                for frame_number in range(1, frame_info.n_frames + 1)
+            )
+        else:
+            refs.append((path, None))
+    return refs
 
 
 def convert_merge(
@@ -1255,12 +1395,15 @@ def convert_merge(
     force: bool = False,
     orientation: "str | float | None" = None,
     workers: Optional[int] = None,
+    *,
+    _frame_numbers: Optional[list[Optional[int]]] = None,
 ) -> ConversionResult:
     """Combine several images into one multi-page searchable PDF.
 
-    PDF-only. Raises TesseractEnvironmentError before loading any image if
-    Tesseract or a requested language pack is missing. Raises
-    BlankPageDetectedError if any page is blank and force=False.
+    PDF-only. Multi-frame TIFF/GIF inputs contribute all their frames in
+    input order, then frame order. Raises TesseractEnvironmentError before
+    loading any image if Tesseract or a requested language pack is missing.
+    Raises BlankPageDetectedError if any page is blank and force=False.
 
     workers: pages processed concurrently, 1 to config.MERGE_WORKERS_LIMIT
         (4). None uses config.MERGE_WORKERS (default 3). 1 processes one
@@ -1270,8 +1413,17 @@ def convert_merge(
     if not input_paths:
         raise ValueError("convert_merge() called with no input paths.")
 
+    if _frame_numbers is None:
+        page_refs = _image_page_refs(input_paths)
+    else:
+        if len(_frame_numbers) != len(input_paths):
+            raise ValueError(
+                "convert_merge(): _frame_numbers must match input_paths."
+            )
+        page_refs = list(zip(input_paths, _frame_numbers))
+
     _validate_explicit_dpi(dpi)
-    worker_count = _resolve_merge_workers(workers, len(input_paths))
+    worker_count = _resolve_merge_workers(workers, len(page_refs))
 
     log = get_logger("main")
     t0 = time.perf_counter()
@@ -1287,7 +1439,7 @@ def convert_merge(
     conf_weight_n = 0
     max_columns = 1
     for page, stats in _process_pages_for_merge(
-        input_paths, worker_count, lang, dpi, char_whitelist, char_blacklist,
+        page_refs, worker_count, lang, dpi, char_whitelist, char_blacklist,
         orientation, force,
     ):
         pages.append(page)
@@ -1356,6 +1508,9 @@ def _execute_batch(
                             force=options.force,
                             orientation=options.orientation,
                             workers=options.workers,
+                            _frame_numbers=[
+                                job.frame_number for job in plan.jobs
+                            ],
                         ))
                     except Exception as exc:
                         failures.append(("<merge>", str(exc)))

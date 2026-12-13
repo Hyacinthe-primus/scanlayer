@@ -213,6 +213,7 @@ def main(argv: list[str] = None) -> int:
                     force=args.force,
                     orientation=orientation_value,
                     workers=args.workers,
+                    _frame_numbers=[job.frame_number for job in plan.jobs],
                 )
                 return EXIT_OK
             except Exception as exc:
