@@ -91,7 +91,7 @@ scanlayer/
 
 ## Adding tests
 
-A `tests/` directory already exists — install it together with `pytest` and
+A `tests/` directory already exists – install it together with `pytest` and
 `pytest-cov` via `pip install -e ".[test]"` (the `[test]` extra bundles both).
 It covers `config.py`, `ocr/export.py`, `layout/columns.py`, `pdf/fonts.py`,
 `pdf/builder.py`, and an end-to-end `convert()` test that skips automatically

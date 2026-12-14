@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 — Validation and input-handling release
+## 2.0.0 – Validation and input-handling release
 
 This release validates inputs and environments before the expensive work,
 makes failure modes explicit, and adds multi-frame input handling. Contract
@@ -10,7 +10,7 @@ changes are listed first.
 
 - **Language packs are preflighted.** Every requested `--lang` / `lang=` pack
   must be installed; a missing pack stops the run before image loading, OCR,
-  output writing, or PDF rasterization — including batch, merge, `--dry-run`,
+  output writing, or PDF rasterization – including batch, merge, `--dry-run`,
   and direct `extract_words()` calls. It raises `TesseractEnvironmentError`
   (CLI exit code `2`) instead of surfacing later as `OCRProcessingError`.
 - **`convert_batch()` raises globally for a missing language pack** instead of
@@ -107,7 +107,7 @@ changes are listed first.
 - Batch output remains per-file atomic, not transactional: files completed
   before a later failure remain.
 
-## 1.3.0 — Performance optimization release
+## 1.3.0 – Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving
 OCR accuracy, PDF output quality, page ordering, batch behavior, and public APIs.

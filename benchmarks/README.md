@@ -18,10 +18,10 @@ Neither is a runtime dependency.
 `benchmarks/corpus.py` generates a deterministic, versioned corpus into
 `benchmarks/.cache/corpus/`:
 
-- `a4_clean` — 2480×3508, 300 DPI, dense single-column text
-- `a4_two_column` — two-column page with known reading order
-- `receipt` — sparse receipt/table with known text
-- `a4_hard_shadow` — low-quality JPEG with strong shadow and noise
+- `a4_clean` – 2480×3508, 300 DPI, dense single-column text
+- `a4_two_column` – two-column page with known reading order
+- `receipt` – sparse receipt/table with known text
+- `a4_hard_shadow` – low-quality JPEG with strong shadow and noise
 
 Ground-truth words are stored in `manifest.json`. Bump `CORPUS_VERSION` when
 changing the generator. No large images are committed.
