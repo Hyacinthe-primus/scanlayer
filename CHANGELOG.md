@@ -84,9 +84,14 @@
   continuous. If every page of an input is blank, or a single image is blank,
   the existing error is retained and no output is written.
 - `force=True` keeps its existing behavior.
-- Sparse-page investigation found the current global `std < 5.0` gate can
-  reject small text while accepting noisy blank backgrounds; threshold changes
-  are deferred pending a content-density based check.
+- Added a conservative sparse-page rescue: when `std < DESKEW_MIN_STD`, a
+  page is kept if filtered ink is at least `0.00005`. The filter uses a
+  `median - 20` ink mask and removes components smaller than 8 px at 150 DPI
+  (32 px at 300 DPI). This can only rescue pages, never reject one the old
+  rule kept.
+- Dense 10/20-level faint text remains below the ink mask; 30/40-level faint
+  text, light pencil strokes, and sparse dark text are rescued. Deskew still
+  uses the unchanged `DESKEW_MIN_STD` guard.
 
 ## 1.3.0 - Performance optimization release
 

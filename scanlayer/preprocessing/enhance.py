@@ -47,6 +47,11 @@ _DESKEW_MIN_ESTIMATE_SIDE = 256
 # accurate on the audit's 0/90/180/270 pages, while 1200 px was not.
 _OSD_THUMBNAIL_MAX_DIM = 2000
 
+# Blank-page rescue: keep low-variance pages when they contain real ink.
+_BLANK_INK_DELTA = 20
+_BLANK_MIN_INK = 0.00005
+_BLANK_DUST_AREA_AT_150_DPI = 8.0
+
 
 @dataclass
 class PreprocessResult:
@@ -61,6 +66,7 @@ class PreprocessResult:
     orientation_correction_skipped: bool = False
     source_std: float = 0.0
     likely_blank: bool = False
+    blank_ink_fraction: float = 0.0
     preprocessing_warnings: tuple = ()
 
 
@@ -455,6 +461,24 @@ def _build_ocr_image(
     return enhanced, scale, effective_dpi, tuple(warnings_list)
 
 
+def _filtered_ink_fraction(cv_image: np.ndarray, dpi: int) -> float:
+    """Fraction of pixels darker than local background, excluding dust."""
+    gray = cv2.cvtColor(cv_image, cv2.COLOR_BGR2GRAY)
+    median = float(np.median(gray))
+    mask = (gray < median - _BLANK_INK_DELTA).astype(np.uint8)
+    if not mask.any():
+        return 0.0
+    count, _labels, stats, _centroids = cv2.connectedComponentsWithStats(
+        mask, 8,
+    )
+    if count <= 1:
+        return 0.0
+    scale = max(1.0, dpi / 150.0)
+    min_area = max(1, int(round(_BLANK_DUST_AREA_AT_150_DPI * scale * scale)))
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    return float(areas[areas >= min_area].sum()) / float(gray.size)
+
+
 def preprocess(
     image: Image.Image, dpi: int, orientation: "str | float | None" = None
 ) -> PreprocessResult:
@@ -505,11 +529,23 @@ def preprocess(
             cv_image, deskew_angle, source_std = _deskew_fine(cv_image)
 
         likely_blank = source_std < config.DESKEW_MIN_STD
+        blank_ink_fraction = 0.0
+        if likely_blank:
+            blank_ink_fraction = _filtered_ink_fraction(cv_image, dpi)
+            if blank_ink_fraction >= _BLANK_MIN_INK:
+                likely_blank = False
+                log.info(
+                    f"Preprocessing: sparse content rescued from blank gate "
+                    f"(std={source_std:.2f}, filtered ink="
+                    f"{blank_ink_fraction:.6f})."
+                )
         if likely_blank:
             log.info(
                 f"Preprocessing: source std={source_std:.2f} < "
-                f"{config.DESKEW_MIN_STD}, page is likely blank, "
-                f"skipping OCR-image build (denoise/CLAHE/upscale)."
+                f"{config.DESKEW_MIN_STD}, filtered ink="
+                f"{blank_ink_fraction:.6f} < {_BLANK_MIN_INK}, page is "
+                f"likely blank, skipping OCR-image build "
+                f"(denoise/CLAHE/upscale)."
             )
             ocr_image = np.zeros((1, 1), dtype=np.uint8)  # unused placeholder
             scale = 1.0
@@ -547,5 +583,6 @@ def preprocess(
         orientation_correction_skipped=orientation_correction_skipped,
         source_std=source_std,
         likely_blank=likely_blank,
+        blank_ink_fraction=blank_ink_fraction,
         preprocessing_warnings=warnings_t,
     )
