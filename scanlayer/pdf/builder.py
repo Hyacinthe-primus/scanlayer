@@ -22,6 +22,7 @@ from reportlab.pdfgen import canvas
 from scanlayer import config
 from scanlayer.ocr.engine import Word
 from scanlayer.pdf.fonts import resolve_font
+from scanlayer.utils.atomic import atomic_write
 from scanlayer.utils.errors import PDFBuildError
 from scanlayer.utils.logger import get_logger, log_warning, stage_timer
 
@@ -318,18 +319,21 @@ def build_searchable_pdf(
     jpeg_quality = jpeg_quality if jpeg_quality is not None else config.PDF_JPEG_QUALITY
     metadata = {**config.PDF_METADATA, **(metadata or {})}
 
+    def _write_pdf(tmp_path: str) -> None:
+        c = canvas.Canvas(tmp_path)
+        c.setTitle(metadata.get("title", ""))
+        c.setAuthor(metadata.get("author", ""))
+        c.setSubject(metadata.get("subject", ""))
+        c.setCreator(metadata.get("creator", ""))
+        if "keywords" in metadata and metadata["keywords"]:
+            c.setKeywords(metadata["keywords"])
+
+        _draw_page(c, background, words, dpi, jpeg_quality, lang)
+        c.save()
+
     try:
         with stage_timer(log, "PDF build"):
-            c = canvas.Canvas(output_path)
-            c.setTitle(metadata.get("title", ""))
-            c.setAuthor(metadata.get("author", ""))
-            c.setSubject(metadata.get("subject", ""))
-            c.setCreator(metadata.get("creator", ""))
-            if "keywords" in metadata and metadata["keywords"]:
-                c.setKeywords(metadata["keywords"])
-
-            _draw_page(c, background, words, dpi, jpeg_quality, lang)
-            c.save()
+            atomic_write(output_path, _write_pdf)
     except PDFBuildError:
         raise
     except OSError as exc:
@@ -371,22 +375,25 @@ def build_searchable_pdf_multipage(
     jpeg_quality = jpeg_quality if jpeg_quality is not None else config.PDF_JPEG_QUALITY
     metadata = {**config.PDF_METADATA, **(metadata or {})}
 
+    def _write_pdf(tmp_path: str) -> None:
+        c = canvas.Canvas(tmp_path)
+        c.setTitle(metadata.get("title", ""))
+        c.setAuthor(metadata.get("author", ""))
+        c.setSubject(metadata.get("subject", ""))
+        c.setCreator(metadata.get("creator", ""))
+        if "keywords" in metadata and metadata["keywords"]:
+            c.setKeywords(metadata["keywords"])
+
+        for i, page in enumerate(pages, start=1):
+            _draw_page(
+                c, page.background, page.words, page.dpi,
+                jpeg_quality, page.lang, page_num=i,
+            )
+        c.save()
+
     try:
         with stage_timer(log, f"PDF build ({len(pages)} pages)"):
-            c = canvas.Canvas(output_path)
-            c.setTitle(metadata.get("title", ""))
-            c.setAuthor(metadata.get("author", ""))
-            c.setSubject(metadata.get("subject", ""))
-            c.setCreator(metadata.get("creator", ""))
-            if "keywords" in metadata and metadata["keywords"]:
-                c.setKeywords(metadata["keywords"])
-
-            for i, page in enumerate(pages, start=1):
-                _draw_page(
-                    c, page.background, page.words, page.dpi,
-                    jpeg_quality, page.lang, page_num=i,
-                )
-            c.save()
+            atomic_write(output_path, _write_pdf)
     except PDFBuildError:
         raise
     except OSError as exc:

@@ -28,6 +28,7 @@ from scanlayer.ocr.export import FORMATS, export_words
 from scanlayer.pdf.builder import build_searchable_pdf, build_searchable_pdf_multipage
 from scanlayer.pdf.fonts import resolve_font
 from scanlayer.preprocessing.enhance import preprocess
+from scanlayer.utils.atomic import atomic_write
 from scanlayer.utils.debug_image import build_debug_image
 from scanlayer.utils.errors import BlankPageDetectedError
 from scanlayer.utils.logger import get_logger, log_success, log_warning, temporary_log_level
@@ -205,8 +206,11 @@ def _write_export(
         language_used=language_used, image_width=image_width,
         image_height=image_height, source_name=source_name,
     )
-    with open(output_abs, "w", encoding="utf-8") as f:
-        f.write(content)
+    def _write(tmp_path: str) -> None:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    atomic_write(output_abs, _write)
     return os.path.getsize(output_abs)
 
 
@@ -440,7 +444,7 @@ def _write_debug_image(
         rotation_note=rotation_note,
     )
     path = _debug_image_path(output_abs)
-    debug_img.save(path)
+    atomic_write(path, lambda tmp_path: debug_img.save(tmp_path, format="PNG"))
     return path
 
 

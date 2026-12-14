@@ -52,6 +52,7 @@ each other to pick the most confident result.
 | **Batch, merge, native PDF input** | Convert a folder with bounded batch workers, merge pages into one PDF, or `--dry-run` a batch before spending time on OCR |
 | **Multi-frame TIFF** | Multi-page TIFF frames become pages/outputs; animated GIFs are rejected, static GIFs work |
 | **Blank pages** | Blank pages/frames in multi-page TIFFs, PDFs, and merges become image-only pages; sparse pages with measurable ink are rescued without changing deskew |
+| **Atomic outputs** | PDFs, raw exports, and debug images replace the destination atomically; batch runs remain per-file, not transactional |
 | **Incremental PDF pages** | Normal batch PDFs are rasterized page-by-page, keeping memory bounded by active workers |
 | **One configuration surface** | `configure()`, a JSON/YAML profile, or CLI flags, documented precedence |
 | **Debug overlay** | `--debug-image` draws every word, color-coded by confidence |
@@ -124,6 +125,12 @@ Output paths must not resolve to an input file. Known output extensions and
 supported image extensions must match the requested output format; otherwise
 ScanLayer stops before OCR. Unknown or missing extensions are allowed with a
 warning.
+
+Output files are replaced atomically through a temporary file in the target
+directory. Existing modes are preserved, symlinks are followed while the link
+is kept, and failed writes leave the previous file untouched. Replacing an
+output path breaks any hard link to it, so other hard links retain the old
+content. Batch runs are per-file atomic, not transactional.
 
 Every CLI flag and library keyword argument in this project are named to
 match each other (`--lang` ↔ `lang=`, `--dpi` ↔ `dpi=`, and so on), see

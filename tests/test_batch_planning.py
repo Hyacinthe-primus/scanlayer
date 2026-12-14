@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -207,6 +208,8 @@ def test_convert_batch_pdf_page_default_output_next_to_source(
         lambda *args, **kwargs: False,
     )
 
+    raster_pages = []
+
     def fake_raster(path, first, last, dpi, tmp_dir):
         page_dir = tempfile.mkdtemp(prefix="fake_page_", dir=tmp_dir)
         page_paths = []
@@ -214,19 +217,30 @@ def test_convert_batch_pdf_page_default_output_next_to_source(
             page_path = os.path.join(page_dir, f"p{page_number}.png")
             _image(page_path)
             page_paths.append(page_path)
+        raster_pages.extend(page_paths)
         return page_paths, page_dir
 
     monkeypatch.setattr(main_module, "_rasterize_pdf_pages", fake_raster)
     seen = []
 
     def fake_convert(**kwargs):
-        seen.append(kwargs["output_path"])
+        seen.append((kwargs["input_path"], kwargs["output_path"]))
         return _result(kwargs["output_path"])
 
     monkeypatch.setattr(main_module, "convert", fake_convert)
     batch = convert_batch([str(pdf)], None)
     assert batch.ok
-    assert seen == [
+
+    expected = [
+        (raster_pages[index], str(tmp_path / f"report_p{index + 1}.pdf"))
+        for index in range(2)
+    ]
+    seen_by_page = sorted(
+        seen,
+        key=lambda call: int(Path(call[1]).stem.rsplit("_p", 1)[1]),
+    )
+    assert seen_by_page == expected
+    assert [result.output_path for result in batch.results] == [
         str(tmp_path / "report_p1.pdf"),
         str(tmp_path / "report_p2.pdf"),
     ]

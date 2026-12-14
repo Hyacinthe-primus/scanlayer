@@ -93,7 +93,23 @@
   text, light pencil strokes, and sparse dark text are rescued. Deskew still
   uses the unchanged `DESKEW_MIN_STD` guard.
 
-## 1.3.0 - Performance optimization release
+### Atomic output writes
+
+- Single-page PDF, merged PDF, txt/json/tsv/hOCR exports, and debug images now
+  write to a short-lived temp file in the destination directory, then replace
+  the destination with `os.replace`.
+- Existing file mode is preserved. New files receive the same default mode as
+  a plain `open()` under the current umask, without changing process umask.
+- Temp files are removed on any failure, including `KeyboardInterrupt`.
+- Symlinks are resolved so the target is replaced and the link is preserved.
+  Read-only targets keep the existing platform behavior (on Windows,
+  replacement fails and the original file remains).
+- Hard-link behavior changes: replacing an output path now creates a new
+  inode, so other hard links keep the old content instead of seeing the write.
+- Batch output remains per-file atomic, not transactional: files completed
+  before a later failure remain.
+
+## 1.3.0 — Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving
 OCR accuracy, PDF output quality, page ordering, batch behavior, and public APIs.
