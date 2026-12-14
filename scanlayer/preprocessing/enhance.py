@@ -171,11 +171,11 @@ def _fix_gross_orientation(image: Image.Image) -> tuple[Image.Image, int]:
         log.debug(f"OSD: orientation OK (conf={confidence:.1f})")
         return image, 0
 
-    # If OSD has low confidence, we log a warning but still apply,
-    # a wrong gross angle ruins the entire OCR, better to try.
+    # If OSD has low confidence, log at debug level but still apply:
+    # a wrong gross angle ruins the entire OCR, better to try. Confidence
+    # is advisory only; it never gates the rotation.
     if confidence < 5.0:
-        log_warning(
-            log,
+        log.debug(
             f"OSD: rotation {rotate}° proposed with very low confidence "
             f"({confidence:.1f}/20), applied anyway, but verify the result."
         )

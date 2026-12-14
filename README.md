@@ -191,6 +191,15 @@ Normal batch PDFs are enumerated first and rasterized incrementally, so peak
 memory is bounded by the active workers rather than total page count. Merge
 still builds its full page set before writing the combined PDF.
 
+## Known limitations
+
+Automatic orientation detection is best-effort. On photographs (perspective,
+uneven lighting, low resolution) and on pages with little text, Tesseract OSD
+can return the wrong 90°/180°/270° angle or no answer at all, leaving a page
+sideways or upside down. Set the angle yourself with `--orientation 90` (or
+`orientation=90` in Python) when that happens, or use `--orientation none` /
+`orientation="none"` to disable automatic detection entirely.
+
 ## Repository layout
 
 ```

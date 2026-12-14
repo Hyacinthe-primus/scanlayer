@@ -146,6 +146,70 @@ def test_osd_rotation_application(monkeypatch, rotate):
         assert result.size == (300, 500)
 
 
+class _RecordingLogger:
+    """Stand-in for enhance.log that records the level of every message."""
+
+    def __init__(self):
+        self.records = []
+
+    def _record(self, level, message):
+        self.records.append((level, str(message)))
+
+    def debug(self, message, *args, **kwargs):
+        self._record("DEBUG", message)
+
+    def info(self, message, *args, **kwargs):
+        self._record("INFO", message)
+
+    def warning(self, message, *args, **kwargs):
+        self._record("WARNING", message)
+
+    def error(self, message, *args, **kwargs):
+        self._record("ERROR", message)
+
+
+@pytest.mark.parametrize("confidence", [0.0, 2.2, 4.9])
+def test_low_confidence_rotation_logs_debug_not_warning(
+    monkeypatch, confidence
+):
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(
+        enhance.pytesseract, "image_to_osd",
+        lambda image, **kwargs: _osd(rotate=90, confidence=confidence),
+    )
+    monkeypatch.setattr(enhance, "log", recorder)
+
+    result, applied = enhance._fix_gross_orientation(
+        Image.new("RGB", (300, 500), "white")
+    )
+
+    # The rotation is still applied with low confidence.
+    assert applied == 90
+    assert result.size == (500, 300)
+    # Only a debug line, never a warning.
+    assert [level for level, _ in recorder.records] == ["DEBUG"]
+    assert "very low confidence" in recorder.records[0][1]
+
+
+@pytest.mark.parametrize("confidence", [5.0, 10.0])
+def test_at_or_above_threshold_rotation_logs_info(monkeypatch, confidence):
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(
+        enhance.pytesseract, "image_to_osd",
+        lambda image, **kwargs: _osd(rotate=90, confidence=confidence),
+    )
+    monkeypatch.setattr(enhance, "log", recorder)
+
+    result, applied = enhance._fix_gross_orientation(
+        Image.new("RGB", (300, 500), "white")
+    )
+
+    assert applied == 90
+    assert result.size == (500, 300)
+    assert [level for level, _ in recorder.records] == ["INFO"]
+    assert "very low confidence" not in recorder.records[0][1]
+
+
 def _text_page():
     image = Image.new("RGB", (1600, 2200), "white")
     draw = ImageDraw.Draw(image)

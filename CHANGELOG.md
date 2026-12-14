@@ -63,6 +63,13 @@
   OSD gross rotation is skipped, while fine deskew still runs. Images without
   EXIF or with orientation tag `1` keep the existing OSD behavior.
 
+### OSD low-confidence logging
+
+- The low-confidence OSD rotation message is now logged at debug level instead
+  of warning. The rotation is still applied and the `5.0` confidence level is
+  unchanged; the warning fired mostly on correct receipts, tables, and sparse
+  pages, where low OSD confidence does not imply a wrong angle.
+
 ### Multi-frame TIFF input
 
 - Multi-page TIFF inputs now expand one frame per logical page. Batch and
