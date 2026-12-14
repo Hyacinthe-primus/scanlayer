@@ -33,9 +33,10 @@ def _tiff(path, texts):
 
 
 def _pdf(path):
-    doc = canvas.Canvas(str(path))
-    for line in range(12):
-        doc.drawString(40, 750 - line * 24, "TEXT PAGE WITH SEVERAL LINES")
+    doc = canvas.Canvas(str(path), pagesize=(300, 200))
+    doc.setFont("Helvetica", 14)
+    for line in range(6):
+        doc.drawString(20, 160 - line * 22, "TEXT PAGE LINE")
     doc.showPage()
     doc.showPage()  # blank page
     doc.save()
