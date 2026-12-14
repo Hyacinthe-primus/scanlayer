@@ -1,29 +1,71 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 — Validation and input-handling release
+
+This release validates inputs and environments before the expensive work,
+makes failure modes explicit, and adds multi-frame input handling. Contract
+changes are listed first.
+
+### Breaking changes
+
+- **Language packs are preflighted.** Every requested `--lang` / `lang=` pack
+  must be installed; a missing pack stops the run before image loading, OCR,
+  output writing, or PDF rasterization — including batch, merge, `--dry-run`,
+  and direct `extract_words()` calls. It raises `TesseractEnvironmentError`
+  (CLI exit code `2`) instead of surfacing later as `OCRProcessingError`.
+- **`convert_batch()` raises globally for a missing language pack** instead of
+  returning per-file failures containing `OCRProcessingError`.
+- **Mismatched output extensions are rejected.** Known output extensions
+  (`.pdf`, `.txt`, `.json`, `.tsv`, `.hocr`) and supported image input
+  extensions that contradict the requested output format raise
+  `OutputPathError` (CLI exit code `1`) before OCR, PDF rasterization, or
+  output writing.
+- **Output paths that resolve to an input file are rejected** before processing,
+  including Windows case-insensitive paths and hard links or symlinks identified
+  by `samefile`. This also applies to the debug image path.
+- **Batch destinations must be directories.** Batch mode rejects an existing
+  file or a known file-like output destination when multiple outputs need a
+  directory; `--dry-run` applies the same rule.
+- **`--dry-run` now requires `pdftoppm`** whenever PDF input is planned, even
+  when `pypdf` provides page counts. Missing Poppler is an environment error
+  (CLI exit code `2`) before conversion instead of being deferred to the run.
+- **Multi-page TIFF inputs expand one frame per logical page.** Batch and
+  `--dry-run` produce one job per frame; non-merge outputs use the existing
+  `name_pN.ext` naming, and merge includes every frame in input order then
+  frame order. Frame-specific DPI/EXIF are honored. Direct `convert()` rejects
+  multi-frame images with `InputFileError`; `convert_merge()` expands all
+  frames directly.
+- **Animated GIFs are rejected** before processing with `InputFileError`.
+  Static GIFs continue to work; frame expansion was not enabled because GIF
+  disposal/transparency handling needs a separate quality policy.
+- **Atomic replacement breaks hard links.** Replacing an output path now
+  creates a new inode, so other hard links keep the old content instead of
+  seeing the write.
+
+### Behaviour changes
+
+- A blank page/frame inside a multi-page TIFF, multi-page PDF, or merge run is
+  kept as an image-only page with a warning naming the page or frame.
+  Non-merge mode writes the blank page output too, so `_pN` numbering remains
+  continuous. If every page of an input is blank, or a single image is blank,
+  the existing error is retained and no output is written. `force=True` keeps
+  its existing behavior.
+- A successfully applied non-trivial EXIF orientation is now authoritative:
+  OSD gross rotation is skipped, while fine deskew still runs. Images without
+  EXIF or with orientation tag `1` keep the existing OSD behavior.
+- The low-confidence OSD rotation message is now logged at debug level instead
+  of warning. The rotation is still applied and the `5.0` confidence level is
+  unchanged; the warning fired mostly on correct receipts, tables, and sparse
+  pages, where low OSD confidence does not imply a wrong angle.
 
 ### Language-pack preflight
 
-- Added a strict Tesseract language-pack preflight using
-  `tesseract --list-langs` with the same executable and tessdata
-  configuration as OCR.
-- Every requested language in `--lang` / `lang=` must be installed. A missing
-  pack now stops the run before image loading, OCR, output writing, or PDF
-  rasterization, including batch, merge, `--dry-run`, and direct
-  `extract_words()` calls.
-- Missing language packs are reported as `TesseractEnvironmentError` and map
-  to CLI exit code `2` (environment error), including batch and merge runs.
-  Previously a missing language surfaced later as `OCRProcessingError` during
-  OCR.
-- `convert_batch()` now raises `TesseractEnvironmentError` globally before
-  processing any job instead of returning per-file failures containing
-  `OCRProcessingError`.
-- The language list is cached per `(TESSERACT_CMD, TESSDATA_DIR)` and
-  refreshed once before a missing-language error is raised, so installing a
-  pack after the first failure is picked up without restarting.
-- Added a stderr safety net: if Tesseract exits `0` but reports that a
-  requested language failed to load, the OCR pass now fails instead of
-  silently continuing with the remaining languages.
+- The language list is cached per `(TESSERACT_CMD, TESSDATA_DIR)` and refreshed
+  once before a missing-language error is raised, so installing a pack after
+  the first failure is picked up without restarting.
+- Added a stderr safety net: if Tesseract exits `0` but reports that a requested
+  language failed to load, the OCR pass now fails instead of silently
+  continuing with the remaining languages.
 - Removed the old hard-coded `eng`/`fra` missing-tessdata warning; the new
   check covers the requested languages and the effective tessdata directory.
 - Missing `osd.traineddata` remains non-blocking, but its warning now names
@@ -31,68 +73,19 @@
 
 ### Output format/extension validation
 
-- Known output extensions (`.pdf`, `.txt`, `.json`, `.tsv`, `.hocr`) and all
-  supported image input extensions now contradict the requested output format
-  when they do not match it. They are rejected with `OutputPathError` before
-  OCR, PDF rasterization, or output writing (CLI exit code `1`).
 - Unknown or missing output extensions remain allowed and still produce a
   warning; uppercase extensions continue to be accepted.
-- An output path that resolves to any input file is now rejected before
-  processing, including Windows case-insensitive paths and hard links or
-  symlinks identified by `samefile`. This also applies to the debug image path.
 - Low-level PDF builders and the existing overwrite policy are unchanged.
 
-### PDF rasterizer preflight
+### Batch output directories
 
-- `--dry-run` now validates that `pdftoppm` is available whenever PDF input is
-  planned, even when `pypdf` provides page counts. Missing Poppler is reported
-  as an environment error (CLI exit code `2`) before conversion instead of
-  being deferred to the real run.
-
-### Batch output paths
-
-- Batch mode now rejects an existing file or a known file-like output
-  destination when multiple outputs need a directory. `--dry-run` applies the
-  same rule.
 - A failed batch run removes newly created output directories only when they
   are empty; pre-existing directories are preserved.
 
-### EXIF/OSD orientation priority
+### Sparse-page rescue
 
-- A successfully applied non-trivial EXIF orientation is now authoritative:
-  OSD gross rotation is skipped, while fine deskew still runs. Images without
-  EXIF or with orientation tag `1` keep the existing OSD behavior.
-
-### OSD low-confidence logging
-
-- The low-confidence OSD rotation message is now logged at debug level instead
-  of warning. The rotation is still applied and the `5.0` confidence level is
-  unchanged; the warning fired mostly on correct receipts, tables, and sparse
-  pages, where low OSD confidence does not imply a wrong angle.
-
-### Multi-frame TIFF input
-
-- Multi-page TIFF inputs now expand one frame per logical page. Batch and
-  `--dry-run` produce one job per frame; non-merge outputs use the existing
-  `name_pN.ext` naming, and merge includes every frame in input order then
-  frame order.
-- Direct `convert()` rejects multi-frame images with an actionable
-  `InputFileError`; `convert_merge()` expands all frames directly.
-- Frame-specific DPI/EXIF are honored.
-- Animated GIFs are rejected before processing with a clear `InputFileError`;
-  static GIFs continue to work. Animated GIF frame expansion was not enabled
-  because GIF disposal/transparency handling needs a separate quality policy.
-
-### Blank pages in multi-page inputs
-
-- A blank page/frame inside a multi-page TIFF, multi-page PDF, or merge run is
-  kept as an image-only page with a warning naming the page or frame.
-- Non-merge mode writes the blank page output too, so `_pN` numbering remains
-  continuous. If every page of an input is blank, or a single image is blank,
-  the existing error is retained and no output is written.
-- `force=True` keeps its existing behavior.
-- Added a conservative sparse-page rescue: when `std < DESKEW_MIN_STD`, a
-  page is kept if filtered ink is at least `0.00005`. The filter uses a
+- Added a conservative sparse-page rescue: when `std < DESKEW_MIN_STD`, a page
+  is kept if filtered ink is at least `0.00005`. The filter uses a
   `median - 20` ink mask and removes components smaller than 8 px at 150 DPI
   (32 px at 300 DPI). This can only rescue pages, never reject one the old
   rule kept.
@@ -111,8 +104,6 @@
 - Symlinks are resolved so the target is replaced and the link is preserved.
   Read-only targets keep the existing platform behavior (on Windows,
   replacement fails and the original file remains).
-- Hard-link behavior changes: replacing an output path now creates a new
-  inode, so other hard links keep the old content instead of seeing the write.
 - Batch output remains per-file atomic, not transactional: files completed
   before a later failure remain.
 
