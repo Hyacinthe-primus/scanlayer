@@ -202,6 +202,10 @@ def test_convert_batch_pdf_page_default_output_next_to_source(
     pdf = tmp_path / "report.pdf"
     pdf.write_bytes(b"%PDF dummy")
     monkeypatch.setattr(main_module, "_pdf_page_count", lambda path: 2)
+    monkeypatch.setattr(
+        main_module, "_source_pages_all_blank",
+        lambda *args, **kwargs: False,
+    )
 
     def fake_raster(path, first, last, dpi, tmp_dir):
         page_dir = tempfile.mkdtemp(prefix="fake_page_", dir=tmp_dir)

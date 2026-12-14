@@ -62,6 +62,7 @@ class ConversionResult:
     output_format: str = "pdf"
     debug_image_path: Optional[str] = None
     column_count: int = 1
+    blank_page: bool = False
 
 
 @dataclass
@@ -458,6 +459,8 @@ def convert(
     debug_image: bool = False,
     *,
     _frame_number: Optional[int] = None,
+    _allow_blank_page: bool = False,
+    _blank_label: Optional[str] = None,
 ) -> ConversionResult:
     """Convert an image to a searchable PDF or export raw OCR results.
 
@@ -529,7 +532,7 @@ def convert(
     for w in result.preprocessing_warnings:
         log_warning(log, w)
 
-    if result.likely_blank and not force:
+    if result.likely_blank and not force and not _allow_blank_page:
         raise BlankPageDetectedError(
             f"'{input_path}': source image appears blank/near-uniform "
             f"(grayscale std={result.source_std:.2f} < "
@@ -539,13 +542,23 @@ def convert(
             f"empty result for the other formats)."
         )
 
-    if result.likely_blank and force:
-        log_warning(
-            log,
-            f"'{input_path}': --force used on a likely-blank page "
-            f"(std={result.source_std:.2f}), generating {output_format} "
-            f"output with no text/words (OCR skipped)."
-        )
+    if result.likely_blank and (force or _allow_blank_page):
+        if force:
+            log_warning(
+                log,
+                f"'{input_path}': --force used on a likely-blank page "
+                f"(std={result.source_std:.2f}), generating {output_format} "
+                f"output with no text/words (OCR skipped)."
+            )
+        else:
+            label = _blank_label or "page"
+            log_warning(
+                log,
+                f"'{input_path}': {label} appears blank/near-uniform "
+                f"(grayscale std={result.source_std:.2f} < "
+                f"{config.DESKEW_MIN_STD}); keeping it as an image-only "
+                f"page with no text layer."
+            )
         words_for_output: list = []
         language_used = lang or config.DEFAULT_OCR_LANG
 
@@ -593,6 +606,7 @@ def convert(
             language_used=language_used,
             output_format=output_format,
             debug_image_path=debug_image_path,
+            blank_page=True,
         )
 
     ocr_result = extract_words(
@@ -1045,6 +1059,8 @@ def plan_batch(
 def _execute_job(
     job: BatchJob, options: BatchOptions,
     page_cache: Optional["_PdfPageCache"] = None,
+    *, allow_blank_page: bool = False,
+    blank_label: Optional[str] = None,
 ):
     """Run one job, rasterizing a cached PDF page if needed, without raising."""
     input_path = job.input_path
@@ -1075,6 +1091,8 @@ def _execute_job(
             output_format=options.output_format,
             debug_image=options.debug_image,
             _frame_number=job.frame_number,
+            _allow_blank_page=allow_blank_page,
+            _blank_label=blank_label,
         )
         return job, result, None
     except Exception as exc:
@@ -1084,11 +1102,98 @@ def _execute_job(
             page_cache.release(job.page_number)
 
 
+def _source_pages_all_blank(
+    source_jobs: list[BatchJob], options: BatchOptions, tmp_dir: str,
+) -> bool:
+    """Preflight blankness for a multi-page source without writing output."""
+    page_cache: Optional[_PdfPageCache] = None
+    page_numbers = [
+        job.page_number for job in source_jobs if job.page_number is not None
+    ]
+    try:
+        if page_numbers:
+            page_cache = _PdfPageCache(
+                source_jobs[0].source_path, max(page_numbers),
+                options.dpi, tmp_dir, 1,
+            )
+        for job in source_jobs:
+            input_path = job.input_path
+            if page_cache is not None and job.page_number is not None:
+                input_path = page_cache.get(job.page_number)
+            image = None
+            try:
+                with Image.open(input_path) as img:
+                    if job.frame_number is not None:
+                        n_frames = int(getattr(img, "n_frames", 1) or 1)
+                        if not 1 <= job.frame_number <= n_frames:
+                            return False
+                        if job.frame_number > 1:
+                            img.seek(job.frame_number - 1)
+                    image = _copy_image_frame(img)
+                    dpi = resolve_image_dpi(options.dpi, img.info)
+                result = preprocess(image, dpi=dpi, orientation=options.orientation)
+                try:
+                    if not result.likely_blank:
+                        return False
+                finally:
+                    result.background.close()
+            finally:
+                if image is not None:
+                    image.close()
+                if page_cache is not None and job.page_number is not None:
+                    page_cache.release(job.page_number)
+        return True
+    except Exception:
+        # Let normal execution report unreadable pages/errors.
+        return False
+    finally:
+        if page_cache is not None:
+            page_cache.cleanup()
+
+
 def _execute_plan_with_dir(
     plan: BatchPlan, options: BatchOptions, workers: int, tmp_dir: str,
 ) -> BatchExecution:
     results: list = []
     failures: list[tuple[str, Exception]] = []
+
+    job_counts: dict[str, int] = {}
+    for job in plan.jobs:
+        job_counts[job.source_path] = job_counts.get(job.source_path, 0) + 1
+
+    if not options.force:
+        preflight_failures: list[tuple[str, Exception]] = []
+        for source, count in job_counts.items():
+            if count <= 1:
+                continue
+            source_jobs = [
+                job for job in plan.jobs if job.source_path == source
+            ]
+            if _source_pages_all_blank(source_jobs, options, tmp_dir):
+                preflight_failures.append((
+                    source,
+                    BlankPageDetectedError(
+                        f"'{source}': all {count} pages/frames appear "
+                        f"blank/near-uniform; no output generated. Pass "
+                        f"force=True (or --force) to generate image-only "
+                        f"pages."
+                    ),
+                ))
+        if preflight_failures:
+            blocked = {source for source, _exc in preflight_failures}
+            plan = BatchPlan(
+                jobs=[
+                    job for job in plan.jobs
+                    if job.source_path not in blocked
+                ],
+                failures=plan.failures,
+            )
+            failures.extend(preflight_failures)
+            job_counts = {}
+            for job in plan.jobs:
+                job_counts[job.source_path] = (
+                    job_counts.get(job.source_path, 0) + 1
+                )
 
     created_output_dirs = {
         job.output_dir
@@ -1112,7 +1217,17 @@ def _execute_plan_with_dir(
 
     def run_job(job):
         cache = page_caches.get(job.source_path) if job.page_number is not None else None
-        return _execute_job(job, options, cache)
+        if job.frame_number is not None:
+            label = f"frame {job.frame_number}"
+        elif job.page_number is not None:
+            label = f"page {job.page_number}"
+        else:
+            label = None
+        return _execute_job(
+            job, options, cache,
+            allow_blank_page=job_counts[job.source_path] > 1,
+            blank_label=label,
+        )
 
     try:
         if workers <= 1:
@@ -1182,6 +1297,8 @@ def _process_page_for_merge(
     force: bool,
     ocr_slots: Optional[threading.Semaphore] = None,
     frame_number: Optional[int] = None,
+    allow_blank_page: bool = False,
+    page_label: Optional[str] = None,
 ):
     """Run preprocessing + OCR for one page of a --merge run.
 
@@ -1214,12 +1331,29 @@ def _process_page_for_merge(
         log_warning(log, w)
 
     if result.likely_blank and not force:
-        raise BlankPageDetectedError(
-            f"'{input_path}': source image appears blank/near-uniform "
+        if not allow_blank_page:
+            raise BlankPageDetectedError(
+                f"'{input_path}': source image appears blank/near-uniform "
+                f"(grayscale std={result.source_std:.2f} < "
+                f"{config.DESKEW_MIN_STD}), pass force=True (or --force) to "
+                f"include it as a blank page in the merged PDF."
+            )
+        label = page_label or "page"
+        log_warning(
+            log,
+            f"'{input_path}': {label} appears blank/near-uniform "
             f"(grayscale std={result.source_std:.2f} < "
-            f"{config.DESKEW_MIN_STD}), pass force=True (or --force) to "
-            f"include it as a blank page in the merged PDF."
+            f"{config.DESKEW_MIN_STD}); keeping it as an image-only page "
+            f"with no text layer.",
         )
+        page = PageInput(
+            background=result.background, words=[], dpi=page_dpi,
+            lang=lang or config.DEFAULT_OCR_LANG,
+        )
+        return page, {
+            "words": 0, "mean_conf": 0.0, "best_psm": None,
+            "columns": 1, "blank": True,
+        }
 
     if result.likely_blank and force:
         log_warning(
@@ -1231,7 +1365,10 @@ def _process_page_for_merge(
             background=result.background, words=[], dpi=page_dpi,
             lang=lang or config.DEFAULT_OCR_LANG,
         )
-        return page, {"words": 0, "mean_conf": 0.0, "best_psm": None, "columns": 1}
+        return page, {
+            "words": 0, "mean_conf": 0.0, "best_psm": None,
+            "columns": 1, "blank": True,
+        }
 
     ocr_result = extract_words(
         result.ocr_image, result.ocr_scale, effective_dpi=result.effective_dpi,
@@ -1253,6 +1390,7 @@ def _process_page_for_merge(
     stats = {
         "words": len(ocr_result.words), "mean_conf": mean_conf,
         "best_psm": ocr_result.best_psm, "columns": column_count,
+        "blank": False,
     }
     return page, stats
 
@@ -1291,7 +1429,7 @@ def _resolve_merge_workers(workers: Optional[int], page_count: int) -> int:
 
 
 def _process_pages_for_merge(
-    page_refs: list[tuple[str, Optional[int]]],
+    page_refs: list[tuple[str, Optional[int], Optional[str]]],
     workers: int,
     lang: Optional[str],
     dpi: Optional[int],
@@ -1320,17 +1458,22 @@ def _process_pages_for_merge(
             + ")"
         )
 
-    def _process_ref(input_path: str, frame_number: Optional[int], **kwargs):
-        if frame_number is None:
-            return _process_page_for_merge(input_path, *page_args, **kwargs)
+    allow_blank_page = not force and len(page_refs) > 1
+
+    def _process_ref(
+        input_path: str, frame_number: Optional[int],
+        page_label: Optional[str], **kwargs,
+    ):
         return _process_page_for_merge(
-            input_path, *page_args, frame_number=frame_number, **kwargs,
+            input_path, *page_args, frame_number=frame_number,
+            allow_blank_page=allow_blank_page, page_label=page_label,
+            **kwargs,
         )
 
     results: list = []
     if workers <= 1:
-        for input_path, frame_number in page_refs:
-            page, stats = _process_ref(input_path, frame_number)
+        for input_path, frame_number, page_label in page_refs:
+            page, stats = _process_ref(input_path, frame_number, page_label)
             _done(input_path, stats)
             results.append((page, stats))
         return results
@@ -1346,11 +1489,14 @@ def _process_pages_for_merge(
     try:
         futures = [
             executor.submit(
-                _process_ref, input_path, frame_number, ocr_slots=ocr_slots,
+                _process_ref, input_path, frame_number, page_label,
+                ocr_slots=ocr_slots,
             )
-            for input_path, frame_number in page_refs
+            for input_path, frame_number, page_label in page_refs
         ]
-        for (input_path, _frame_number), future in zip(page_refs, futures):
+        for (input_path, _frame_number, _page_label), future in zip(
+            page_refs, futures,
+        ):
             page, stats = future.result()
             _done(input_path, stats)
             results.append((page, stats))
@@ -1397,6 +1543,7 @@ def convert_merge(
     workers: Optional[int] = None,
     *,
     _frame_numbers: Optional[list[Optional[int]]] = None,
+    _page_numbers: Optional[list[Optional[int]]] = None,
 ) -> ConversionResult:
     """Combine several images into one multi-page searchable PDF.
 
@@ -1414,13 +1561,38 @@ def convert_merge(
         raise ValueError("convert_merge() called with no input paths.")
 
     if _frame_numbers is None:
-        page_refs = _image_page_refs(input_paths)
+        raw_refs = _image_page_refs(input_paths)
+        page_refs = []
+        for index, (path, frame_number) in enumerate(raw_refs):
+            if frame_number is not None:
+                label = f"frame {frame_number}"
+            else:
+                label = f"page {index + 1}"
+            page_refs.append((path, frame_number, label))
     else:
         if len(_frame_numbers) != len(input_paths):
             raise ValueError(
                 "convert_merge(): _frame_numbers must match input_paths."
             )
-        page_refs = list(zip(input_paths, _frame_numbers))
+        if _page_numbers is None:
+            page_numbers: list[Optional[int]] = [None] * len(input_paths)
+        else:
+            if len(_page_numbers) != len(input_paths):
+                raise ValueError(
+                    "convert_merge(): _page_numbers must match input_paths."
+                )
+            page_numbers = _page_numbers
+        page_refs = []
+        for index, ((path, frame_number), page_number) in enumerate(
+            zip(zip(input_paths, _frame_numbers), page_numbers)
+        ):
+            if page_number is not None:
+                label = f"page {page_number}"
+            elif frame_number is not None:
+                label = f"frame {frame_number}"
+            else:
+                label = f"page {index + 1}"
+            page_refs.append((path, frame_number, label))
 
     _validate_explicit_dpi(dpi)
     worker_count = _resolve_merge_workers(workers, len(page_refs))
@@ -1438,16 +1610,25 @@ def convert_merge(
     conf_weighted_sum = 0.0
     conf_weight_n = 0
     max_columns = 1
+    blank_pages = []
     for page, stats in _process_pages_for_merge(
         page_refs, worker_count, lang, dpi, char_whitelist, char_blacklist,
         orientation, force,
     ):
         pages.append(page)
+        blank_pages.append(bool(stats.get("blank")))
         total_words += stats["words"]
         if stats["words"]:
             conf_weighted_sum += stats["mean_conf"] * stats["words"]
             conf_weight_n += stats["words"]
         max_columns = max(max_columns, stats["columns"])
+
+    if not force and len(page_refs) > 1 and all(blank_pages):
+        raise BlankPageDetectedError(
+            f"All {len(page_refs)} page(s) appear blank/near-uniform; no "
+            f"merged PDF generated. Pass force=True (or --force) to include "
+            f"image-only pages."
+        )
 
     output_size_bytes = build_searchable_pdf_multipage(
         pages, output_abs, jpeg_quality=jpeg_quality, metadata=pdf_metadata,
@@ -1473,6 +1654,7 @@ def convert_merge(
         output_format="pdf",
         debug_image_path=None,
         column_count=max_columns,
+        blank_page=bool(blank_pages) and all(blank_pages),
     )
 
 
@@ -1510,6 +1692,9 @@ def _execute_batch(
                             workers=options.workers,
                             _frame_numbers=[
                                 job.frame_number for job in plan.jobs
+                            ],
+                            _page_numbers=[
+                                job.page_number for job in plan.jobs
                             ],
                         ))
                     except Exception as exc:

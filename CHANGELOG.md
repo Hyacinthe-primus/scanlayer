@@ -76,6 +76,18 @@
   static GIFs continue to work. Animated GIF frame expansion was not enabled
   because GIF disposal/transparency handling needs a separate quality policy.
 
+### Blank pages in multi-page inputs
+
+- A blank page/frame inside a multi-page TIFF, multi-page PDF, or merge run is
+  kept as an image-only page with a warning naming the page or frame.
+- Non-merge mode writes the blank page output too, so `_pN` numbering remains
+  continuous. If every page of an input is blank, or a single image is blank,
+  the existing error is retained and no output is written.
+- `force=True` keeps its existing behavior.
+- Sparse-page investigation found the current global `std < 5.0` gate can
+  reject small text while accepting noisy blank backgrounds; threshold changes
+  are deferred pending a content-density based check.
+
 ## 1.3.0 - Performance optimization release
 
 This release reduces end-to-end conversion time and peak memory while preserving

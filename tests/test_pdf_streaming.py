@@ -41,6 +41,10 @@ def _dummy_pdf(path, pages=3):
 def _plan_pdf(monkeypatch, tmp_path, pages=3):
     pdf = _dummy_pdf(tmp_path / "report.pdf", pages)
     monkeypatch.setattr(main_module, "_pdf_page_count", lambda path: pages)
+    monkeypatch.setattr(
+        main_module, "_source_pages_all_blank",
+        lambda *args, **kwargs: False,
+    )
     plan = plan_batch(
         [pdf], str(tmp_path / "out"), BatchOptions(), tmp_dir=str(tmp_path / "tmp"),
     )
@@ -63,6 +67,10 @@ def _make_real_pdf(path, pages=2):
 def test_planning_pdf_does_not_rasterize(monkeypatch, tmp_path):
     pdf = _dummy_pdf(tmp_path / "report.pdf")
     monkeypatch.setattr(main_module, "_pdf_page_count", lambda path: 3)
+    monkeypatch.setattr(
+        main_module, "_source_pages_all_blank",
+        lambda *args, **kwargs: False,
+    )
     monkeypatch.setattr(
         main_module, "_rasterize_pdf_pages",
         lambda *args, **kwargs: (_ for _ in ()).throw(
@@ -257,6 +265,10 @@ def test_real_multipage_pdf_incremental_conversion(
     tmp_path, monkeypatch, workers
 ):
     pdf = _make_real_pdf(tmp_path / "report.pdf", pages=3)
+    monkeypatch.setattr(
+        main_module, "_source_pages_all_blank",
+        lambda *args, **kwargs: False,
+    )
     rasterized = []
     original = main_module._rasterize_pdf_pages
 

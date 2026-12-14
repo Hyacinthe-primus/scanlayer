@@ -39,7 +39,7 @@ class FakePages:
 
     def __call__(
         self, input_path, lang, dpi, whitelist, blacklist, orientation, force,
-        ocr_slots=None,
+        ocr_slots=None, **kwargs,
     ):
         with self.lock:
             self.started.append(input_path)
