@@ -66,7 +66,7 @@
 <table>
 <thead><tr><th>Exit code</th><th>Meaning</th><th>Likely cause</th><th>Library exception</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>User error</td><td>File not found, invalid <code>--format</code>, blank page without <code>--force</code></td><td><code>InputFileError</code>, <code>OutputPathError</code>, <code>ValidationError</code>, <code>BlankPageDetectedError</code></td></tr><tr><td>2</td><td>Environment error</td><td>Tesseract missing/misconfigured, poppler missing for PDF input</td><td><code>TesseractEnvironmentError</code>, <code>DependencyError</code></td></tr><tr><td>3</td><td>Unexpected error</td><td>A bug; rerun with <code>--verbose</code> for the stack trace</td><td>any unhandled exception</td></tr><tr><td>4</td><td>Processing error</td><td>OCR or PDF stage failed operationally (e.g. a timeout)</td><td><code>PipelineError</code> (or subclass)</td></tr><tr><td>5</td><td>Partial batch failure</td><td>Multiple inputs, at least one failed</td><td>n/a, check <code>BatchResult.failures</code></td></tr>
+<tr><td>1</td><td>User error</td><td>File not found, invalid <code>--format</code>, contradictory output extension, output path resolving to an input, blank page without <code>--force</code>, multi-frame image passed to <code>convert()</code>, animated GIF rejected</td><td><code>InputFileError</code>, <code>OutputPathError</code>, <code>ValidationError</code>, <code>BlankPageDetectedError</code></td></tr><tr><td>2</td><td>Environment error</td><td>Tesseract missing/misconfigured, missing Tesseract language pack, poppler missing for PDF input</td><td><code>TesseractEnvironmentError</code>, <code>DependencyError</code></td></tr><tr><td>3</td><td>Unexpected error</td><td>A bug; rerun with <code>--verbose</code> for the stack trace</td><td>any unhandled exception</td></tr><tr><td>4</td><td>Processing error</td><td>OCR or PDF stage failed operationally (e.g. a timeout)</td><td><code>PipelineError</code> (or subclass)</td></tr><tr><td>5</td><td>Partial batch failure</td><td>Multiple inputs, at least one failed</td><td>n/a, check <code>BatchResult.failures</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -78,21 +78,47 @@
 <h2 id="blank-page">"Blank page" error on a page that has content</h2>
 <p>The blank-page check looks at grayscale standard deviation
 (<code>DESKEW_MIN_STD</code>, default 5.0), not OCR confidence, so a very light scan or a
-mostly-white page can trip it.</p>
+mostly-white page can trip it. A conservative sparse-page rescue already keeps pages that
+contain measurable filtered ink (pixels darker than <code>median - 20</code>, at least
+<code>0.00005</code> of the page after removing dust-sized components); dense, extremely faint
+text can still be classified as blank.</p>
 <div class="code-block">
   <div class="code-head"><span class="lang-tag">bash</span>
     <button class="copy-btn" type="button">copy</button>
   </div>
   <pre><code class="language-bash">scanlayer light-scan.jpg -o out.pdf --force</code></pre>
 </div>
-<p>Or lower the threshold globally if this happens often on your documents:</p>
-<div class="code-block">
-  <div class="code-head"><span class="lang-tag">python</span>
-    <button class="copy-btn" type="button">copy</button>
-  </div>
-  <pre><code class="language-python">scanlayer.configure(deskew_min_std=2.0)</code></pre>
-</div>
+<p>Inside a multi-page input (multi-page TIFF, multi-page PDF, or <code>--merge</code>) a blank
+page is kept as an image-only page with a warning instead of failing the input; only an all-blank
+input or a single blank image raises this error. The threshold is not a <code>configure()</code>
+key: change <code>DESKEW_MIN_STD</code> only by editing <code>config.py</code> from a source
+checkout or setting <code>scanlayer.config.DESKEW_MIN_STD</code> on the imported module.</p>
 <p>See <a href="configuration.html">Configuration</a>.</p>
+
+<h2 id="missing-language">Missing Tesseract language pack</h2>
+<p>Before loading any image, scanlayer checks that every language in <code>--lang</code> /
+<code>lang=</code> is installed in the effective tessdata directory, and fails with
+<code>TesseractEnvironmentError</code> (CLI exit code <code>2</code>) if one is missing. Install the
+matching pack (for example <code>tesseract-ocr-fra</code> on Debian/Ubuntu, or put
+<code>fra.traineddata</code> in a custom <code>tessdata_dir</code>); the cached language list is
+refreshed once before failing, so no restart is needed after installing it.</p>
+
+<h2 id="output-rejected">Output path or extension rejected</h2>
+<p>A known output extension that contradicts <code>--format</code> (for example
+<code>-o out.json</code> with the default PDF format) is rejected with <code>OutputPathError</code>
+(exit code <code>1</code>) before OCR; unknown or missing extensions are allowed with a warning.
+An output path that resolves to any input file, including Windows case-insensitive paths, hard
+links, symlinks, and the debug image path, is rejected too. Choose a matching extension or a
+different output path.</p>
+
+<h2 id="multi-frame">Multi-frame TIFF or animated GIF</h2>
+<p>Multi-page TIFF inputs expand one frame per logical page in batch and <code>--dry-run</code>
+(<code>name_pN.ext</code>), and every frame is included in a <code>--merge</code> run. Direct
+<code>convert()</code> writes one output and rejects a multi-frame image with
+<code>InputFileError</code>; use <code>convert_batch()</code>/the CLI for one output per frame, or
+<code>convert_merge()</code>/<code>--merge</code> for one multi-page PDF. Animated GIFs are always
+rejected with <code>InputFileError</code>; static GIFs work, and a dynamic GIF must be split or
+exported as a static image first.</p>
 
 <h2 id="not-found">Tesseract not found</h2>
 <p>Set <code>TESSERACT_CMD</code> (env var or <code>scanlayer.configure(tesseract_cmd=...)</code>).
@@ -113,9 +139,15 @@ or the layout is table-like rather than prose, which this feature does not targe
 dropped below <code>--min-confidence</code>. See <a href="debug-visualization.html">Debug Visualization</a>.</p>
 
 <h2 id="orientation">Wrong orientation in the output</h2>
-<p>Check the <code>--debug-image</code> header band for what correction was actually applied,
-then override with <code>--orientation none</code> or an exact angle if auto-detection is
-wrong for this document type. See <a href="examples.html#orientation">examples</a>.</p>
+<p>Automatic orientation detection is best-effort. On photographs (perspective, uneven lighting,
+low resolution) and on pages with little text, Tesseract OSD can return the wrong
+90&deg;/180&deg;/270&deg; angle or no answer at all. A non-trivial EXIF orientation tag is applied
+first and is authoritative (OSD gross rotation is skipped, fine deskew still runs). OSD's
+orientation confidence is advisory only: a low-confidence rotation is still applied, and the note
+is logged at debug level (use <code>--verbose</code> to see it). Check the
+<code>--debug-image</code> header band for what correction was actually applied, then override
+with <code>--orientation none</code> or an exact clockwise angle (for example
+<code>--orientation 90</code>). See <a href="examples.html#orientation">examples</a>.</p>
 
 <div class="callout tip">
   <span class="callout-title">Still stuck?</span>
@@ -126,7 +158,7 @@ wrong for this document type. See <a href="examples.html#orientation">examples</
   </div>
   <aside class="toc" aria-label="On this page">
   <div class="toc-label">On this page</div>
-  <a href="#exit-codes">Exit codes / exception types</a><a href="#blank-page">"Blank page" on a page with content</a><a href="#not-found">Tesseract not found</a><a href="#pdf-dep">.pdf input fails with a dependency error</a><a href="#column-order">Two-column page reads out of order</a><a href="#missing-word">A word I expect is missing</a><a href="#orientation">Wrong orientation in the output</a>
+  <a href="#exit-codes">Exit codes / exception types</a><a href="#blank-page">"Blank page" on a page with content</a><a href="#missing-language">Missing language pack</a><a href="#output-rejected">Output path or extension rejected</a><a href="#multi-frame">Multi-frame TIFF or animated GIF</a><a href="#not-found">Tesseract not found</a><a href="#pdf-dep">.pdf input fails with a dependency error</a><a href="#column-order">Two-column page reads out of order</a><a href="#missing-word">A word I expect is missing</a><a href="#orientation">Wrong orientation in the output</a>
 </aside>
 </div>
   </main>

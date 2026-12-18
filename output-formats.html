@@ -78,9 +78,15 @@ scanlayer invoice.jpg -o invoice.hocr --format hocr</code></pre>
 <table>
 <thead><tr><th>Format</th><th>Contents</th></tr></thead>
 <tbody>
-<tr><td><code>pdf</code> (default)</td><td>Original image as background, invisible text layer overlaid per word.</td></tr><tr><td><code>txt</code></td><td>Recognized text, one output line per Tesseract text line.</td></tr><tr><td><code>json</code></td><td>See schema below.</td></tr><tr><td><code>tsv</code></td><td>Flat, tab-separated word list: <code>text</code>, <code>confidence</code>, <code>x</code>, <code>y</code>, <code>width</code>, <code>height</code>, <code>line_id</code>. A simple custom schema (not Tesseract\u2019s own TSV layout), chosen to load easily into a spreadsheet or pandas.</td></tr><tr><td><code>hocr</code></td><td>Minimal hOCR document (<code>ocr_page</code> / <code>ocr_line</code> / <code>ocrx_word</code>), a standard other OCR tooling can consume.</td></tr>
+<tr><td><code>pdf</code> (default)</td><td>Original image as background, invisible text layer overlaid per word.</td></tr><tr><td><code>txt</code></td><td>Recognized text, one output line per Tesseract text line.</td></tr><tr><td><code>json</code></td><td>See schema below.</td></tr><tr><td><code>tsv</code></td><td>Flat, tab-separated word list: <code>text</code>, <code>confidence</code>, <code>x</code>, <code>y</code>, <code>width</code>, <code>height</code>, <code>line_id</code>. A simple custom schema (not Tesseract&rsquo;s own TSV layout), chosen to load easily into a spreadsheet or pandas.</td></tr><tr><td><code>hocr</code></td><td>Minimal hOCR document (<code>ocr_page</code> / <code>ocr_line</code> / <code>ocrx_word</code>), a standard other OCR tooling can consume.</td></tr>
 </tbody>
 </table>
+</div>
+
+<h2 id="validation">Format and path validation</h2>
+<div class="callout warn">
+  <span class="callout-title">Output extension must match the format</span>
+  A known output extension that contradicts the requested format (for example <code>-o out.json</code> with the default <code>pdf</code> format, or an image extension like <code>-o out.png</code>) is rejected with <code>OutputPathError</code> (CLI exit code <code>1</code>) before OCR. Unknown or missing extensions remain allowed with a warning, and uppercase extensions are accepted. An output path that resolves to any input file (including Windows case-insensitive paths, hard links, symlinks, and the debug image path) is rejected too.
 </div>
 
 <h3>JSON schema</h3>
@@ -113,14 +119,21 @@ correct for single-column pages, correctly-reordered multi-column prose, and mos
 simple layouts.</p>
 <div class="callout warn">
   <span class="callout-title">Table-like layouts are not reordered</span>
-  Multi-column detection deliberately does not target tables: a table\u2019s narrow, per-row gutters do not look like a page-wide column break. A wide invoice table can still read out of order in the export if it is dense enough to resemble a column layout to the detector; verify with <code>--debug-image</code> if a table-heavy document looks wrong. See <a href="troubleshooting.html">Troubleshooting</a>.
+  Multi-column detection deliberately does not target tables: a table&rsquo;s narrow, per-row gutters do not look like a page-wide column break. A wide invoice table can still read out of order in the export if it is dense enough to resemble a column layout to the detector; verify with <code>--debug-image</code> if a table-heavy document looks wrong. See <a href="troubleshooting.html">Troubleshooting</a>.
 </div>
 
 <h2 id="pdf-construction">PDF text layer construction</h2>
 <p><code>pdf/builder.py</code> draws the original image as the page background, then
 overlays each recognized word as invisible text (PDF render mode 3), stretched to match
-its detected bounding box. Compression is adaptive: PNG for near-binary text pages, JPEG
-otherwise, with automatic grayscale encoding when the source is not in color.</p>
+its detected bounding box. Compression is adaptive: near-binary pages are embedded as
+lossless flate, JPEG otherwise, with automatic grayscale encoding when the source is not
+in color. JPEG backgrounds are encoded to temporary files outside the output directory and
+removed after both successful and failed builds.</p>
+<p>Every output (PDF, raw export, and debug image) is written atomically: to a short-lived
+temp file in the destination directory, then swapped in with <code>os.replace</code>. Existing
+file mode is preserved and temp files are removed on any failure, including
+<code>KeyboardInterrupt</code>. Replacing a path creates a new inode, so hard links to the old
+file keep the old content; symlinks are followed so the target is replaced and the link preserved.</p>
 
 <h2 id="direct-export">Calling the exporter directly</h2>
 <p>Useful when you already have a <code>Word</code> list from
@@ -147,7 +160,7 @@ those directly on raw <code>extract_words()</code> output.</p>
   </div>
   <aside class="toc" aria-label="On this page">
   <div class="toc-label">On this page</div>
-  <a href="#formats">The four formats</a><a href="#reading-order">Reading order</a><a href="#pdf-construction">PDF text layer construction</a><a href="#direct-export">Calling the exporter directly</a>
+  <a href="#formats">The four formats</a><a href="#validation">Format and path validation</a><a href="#reading-order">Reading order</a><a href="#pdf-construction">PDF text layer construction</a><a href="#direct-export">Calling the exporter directly</a>
 </aside>
 </div>
   </main>

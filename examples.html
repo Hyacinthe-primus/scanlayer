@@ -143,6 +143,11 @@ rather than total page count. The CLI signals a partial failure with exit code <
 the library never raises for a per-file problem, check <code>BatchResult.failures</code>
 instead. See <a href="cli-reference.html#exit-codes">exit codes</a> and
 <a href="library-api.html#convert-batch">convert_batch()</a>.</p>
+<p>Multi-page TIFF inputs expand to one job per frame (<code>name_pN.ext</code>) and blank pages
+inside multi-page inputs are kept as image-only pages; animated GIFs are rejected. Before any job
+runs, Tesseract and every requested language pack are checked globally: a missing pack raises
+<code>TesseractEnvironmentError</code> (exit code <code>2</code>) rather than appearing as per-file
+failures.</p>
 
 <h2 id="merge">Merge several pages into one PDF</h2>
 <p>Combine multiple images, in argument order, into a single multi-page
@@ -213,7 +218,11 @@ print(payload[&quot;text&quot;][:120])</code></pre>
 <p>Schema for each of the four formats is in <a href="output-formats.html">Output Formats</a>.</p>
 
 <h2 id="orientation">Controlling orientation correction</h2>
-<p>Three modes: automatic (default), fully disabled, or an exact manual angle.</p>
+<p>Three modes: automatic (default), fully disabled, or an exact manual angle. Automatic
+detection is best-effort: on photos and low-text pages Tesseract OSD can return the wrong
+90/180/270 angle or no answer at all. When a non-trivial EXIF orientation tag is present, it is
+applied first and OSD gross rotation is skipped. If the result is wrong, pass an exact clockwise
+angle or disable correction entirely.</p>
 <div class="tabs" id="tabs-5">
   <div class="tab-buttons" role="tablist">
     <button type="button" class="active" data-tab="cli" role="tab" aria-selected="true">CLI</button>
@@ -371,7 +380,11 @@ are in <a href="configuration.html">Configuration</a>.</p>
 <h2 id="errors">Handling errors the way the library expects</h2>
 <p>There is no library-only equivalent for this one: exit codes are the CLI's
 version of the same exception hierarchy. See the mapping in
-<a href="cli-reference.html#exit-codes">CLI Reference</a>.</p>
+<a href="cli-reference.html#exit-codes">CLI Reference</a>. <code>ValidationError</code> covers
+bad input, output-path rules (a contradictory extension or an output that resolves to an input),
+and environment preflight including missing Tesseract or requested language packs; nothing runs
+when it is raised. A blank page inside a multi-page input is kept as an image-only page, while a
+single blank image still raises <code>BlankPageDetectedError</code> without <code>force</code>.</p>
 <div class="code-block">
   <div class="code-head"><span class="lang-tag">python</span><span class="filename">handle_errors.py</span>
     <button class="copy-btn" type="button">copy</button>
@@ -432,7 +445,7 @@ scanlayer.convert_batch(
 </div>
 <div class="callout warn">
   <span class="callout-title">Requires poppler</span>
-  Native PDF input needs the poppler binaries on PATH (see Installation). Without them scanlayer raises <code>DependencyError</code> rather than a raw subprocess failure.
+  Native PDF input needs the poppler binaries on PATH (see Installation). Without them scanlayer raises <code>DependencyError</code> rather than a raw subprocess failure. <code>--dry-run</code> checks for <code>pdftoppm</code> whenever PDF input is planned, even when the optional <code>pypdf</code> fast path supplies page counts.
 </div>
 
 <h2 id="custom-pipeline">Advanced: running one pipeline stage at a time</h2>

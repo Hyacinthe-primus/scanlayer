@@ -65,6 +65,17 @@ from reading the source directly rather than from a promise. Some of these are g
 worth fixing; some are boundaries the project draws on purpose. Both kinds are listed
 here so neither gets mistaken for the other, or for a bug.</p>
 
+<h2 id="orientation">Automatic orientation</h2>
+<p>Automatic orientation detection is best-effort. On photographs (perspective, uneven lighting,
+low resolution) and on pages with little text, Tesseract OSD can return the wrong 90/180/270-degree
+angle or no answer at all, leaving a page sideways or upside down. A non-trivial EXIF orientation tag
+is applied first and is authoritative: OSD gross rotation is skipped, while fine deskew still runs.
+OSD's orientation confidence is advisory only (a low-confidence rotation is still applied, and the
+note is logged at debug level rather than as a warning). Set the angle yourself with
+<code>--orientation 90</code> (or <code>orientation=90</code> in Python) when that happens, or use
+<code>--orientation none</code> / <code>orientation="none"</code> to disable automatic detection
+entirely.</p>
+
 <h2 id="packaging">Packaging</h2>
 <ul>
 <li><code>requirements.txt</code> pins no exact versions (only lower bounds), so two installs
@@ -73,6 +84,9 @@ no lockfile.</li>
 <li>PyYAML is an optional dependency (<code>scanlayer[yaml]</code>) needed only for
 <code>.yaml</code>/<code>.yml</code> config files; a base install without it is fully
 functional for everything else, including <code>.json</code> config files.</li>
+<li><code>pypdf</code> is an optional fast path for PDF page counting; without it, page
+counts fall back to <code>pdfinfo</code>. It is not a mandatory dependency and does not replace
+poppler for rasterization.</li>
 </ul>
 
 <h2 id="cli-gaps">CLI gaps</h2>
@@ -87,7 +101,7 @@ launch in <code>ocr/engine.py</code>.</li>
 <h2 id="no-tests">Tests exist, and CI runs them on every PR</h2>
 <div class="callout ok">
   <span class="callout-title">Tests, linting, and publishing are all automated</span>
-  A <code>tests/</code> directory covers <code>config.py</code> (including platform-specific Tesseract discovery), <code>utils/validators.py</code>, <code>layout/columns.py</code>, <code>ocr/export.py</code>, <code>pdf/fonts.py</code>, <code>pdf/builder.py</code>, the <code>--dry-run</code> flag, batch planning and parallel execution, incremental PDF streaming, resource guards, and an end-to-end integration test in <code>main.py</code> (the last one needs a real Tesseract install and skips automatically when one isn't found). Run it with <code>pytest</code> after <code>pip install -e ".[test]"</code>. In CI, the test suite (with Tesseract, including English and French traineddata, plus poppler installed) and <code>ruff</code> run automatically on every push and every pull request, and each release is built and published to PyPI automatically when its version tag is pushed. Coverage gaps are tracked in <a href="contributing.html#tests">Contributing</a>.
+  A <code>tests/</code> directory covers <code>config.py</code> (including platform-specific Tesseract discovery), <code>utils/validators.py</code> (format/extension/input-overwrite checks, language-pack preflight, PDF rasterizer preflight), <code>layout/columns.py</code>, <code>ocr/export.py</code>, <code>pdf/fonts.py</code>, <code>pdf/builder.py</code>, the <code>--dry-run</code> flag, batch planning and parallel execution, incremental PDF streaming, multi-frame TIFF and animated GIF handling, blank-page policy and sparse-page rescue, atomic output writes, EXIF/OSD orientation priority, resource guards, and end-to-end integration tests in <code>main.py</code> (some need a real Tesseract install and skip automatically when one isn't found). Run it with <code>pytest</code> after <code>pip install -e ".[test]"</code>. In CI, the test suite (with Tesseract, including English and French traineddata, plus poppler installed) and <code>ruff</code> run automatically on every push and every pull request, and each release is built and published to PyPI automatically when its version tag is pushed. Coverage gaps are tracked in <a href="contributing.html#tests">Contributing</a>.
 </div>
 
 <h2 id="scope">Deliberate scope boundaries</h2>
@@ -97,7 +111,7 @@ a surprising result is not mistaken for a defect.</p>
 <table>
 <thead><tr><th>Area</th><th>What it does not do</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td>Multi-column layout</td><td>Detect or reorder table/grid layouts.</td><td>A table's narrow, per-row gutters are a structurally different problem from a two-column article; the heuristics that make prose reordering reliable (wide, consistent full-height gutters) would misfire constantly on tabular data.</td></tr><tr><td>OCR</td><td>Attempt handwriting recognition.</td><td>Tesseract's LSTM engine targets printed text; handwriting needs a different model family entirely.</td></tr><tr><td>Output formats</td><td>Offer a multi-page schema for txt/json/tsv/hocr.</td><td>There is no single obvious way to represent "page 3 of 7" in a flat text or TSV file; PDF alone supports <code>--merge</code>.</td></tr><tr><td>Export functions</td><td>Apply multi-column reordering inside <code>to_text</code>/<code>to_json</code>/<code>to_tsv</code>/<code>to_hocr</code> themselves.</td><td>That reordering happens once, upstream, in the shared pipeline (<code>convert()</code>/<code>convert_merge()</code>); calling the exporters directly on raw <code>extract_words()</code> output bypasses it, see <a href="library-api.html#low-level-api">Library API</a>.</td></tr><tr><td>Language support</td><td>Guarantee a font for every script without the caller providing one.</td><td>The automatic font selection covers a CJK CID font, bundled DejaVu Sans, and a Helvetica fallback; scripts outside that coverage (Arabic, Hebrew, Thai, Devanagari, and others) need <code>--font</code>/<code>font_path=</code> pointed at a TTF that covers them, or the invisible text layer may not render correctly for those glyphs even though OCR itself may still recognize the text.</td></tr>
+<tr><td>Multi-column layout</td><td>Detect or reorder table/grid layouts.</td><td>A table's narrow, per-row gutters are a structurally different problem from a two-column article; the heuristics that make prose reordering reliable (wide, consistent full-height gutters) would misfire constantly on tabular data.</td></tr><tr><td>OCR</td><td>Attempt handwriting recognition.</td><td>Tesseract's LSTM engine targets printed text; handwriting needs a different model family entirely.</td></tr><tr><td>Output formats</td><td>Offer a multi-page schema for txt/json/tsv/hocr.</td><td>There is no single obvious way to represent "page 3 of 7" in a flat text or TSV file; PDF alone supports <code>--merge</code>.</td></tr><tr><td>Export functions</td><td>Apply multi-column reordering inside <code>to_text</code>/<code>to_json</code>/<code>to_tsv</code>/<code>to_hocr</code> themselves.</td><td>That reordering happens once, upstream, in the shared pipeline (<code>convert()</code>/<code>convert_merge()</code>); calling the exporters directly on raw <code>extract_words()</code> output bypasses it, see <a href="library-api.html#low-level-api">Library API</a>.</td></tr><tr><td>Language support</td><td>Guarantee a font for every script without the caller providing one.</td><td>The automatic font selection covers a CJK CID font, bundled DejaVu Sans, and a Helvetica fallback; scripts outside that coverage (Arabic, Hebrew, Thai, Devanagari, and others) need <code>--font</code>/<code>font_path=</code> pointed at a TTF that covers them, or the invisible text layer may not render correctly for those glyphs even though OCR itself may still recognize the text.</td></tr><tr><td>Animated GIFs</td><td>Expand each animation frame into a page.</td><td>Rejected with <code>InputFileError</code>; GIF disposal/transparency handling needs a separate quality policy. Static GIFs still work.</td></tr>
 </tbody>
 </table>
 </div>
@@ -136,7 +150,7 @@ as they complete.</li>
   </div>
   <aside class="toc" aria-label="On this page">
   <div class="toc-label">On this page</div>
-  <a href="#packaging">Packaging</a><a href="#cli-gaps">CLI gaps</a><a href="#no-tests">Tests and CI</a><a href="#scope">Deliberate scope boundaries</a><a href="#other">Other things to know before relying on this</a>
+  <a href="#orientation">Automatic orientation</a><a href="#packaging">Packaging</a><a href="#cli-gaps">CLI gaps</a><a href="#no-tests">Tests and CI</a><a href="#scope">Deliberate scope boundaries</a><a href="#other">Other things to know before relying on this</a>
 </aside>
 </div>
   </main>

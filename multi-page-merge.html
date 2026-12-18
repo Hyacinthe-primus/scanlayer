@@ -103,6 +103,25 @@ are independent.</p>
 <p>A single bad file does not abort the batch. CLI exit code <code>5</code> signals a
 partial failure; in the library, check <code>BatchResult.failures</code>. See
 <a href="library-api.html#convert-batch">Library API &rarr; convert_batch()</a>.</p>
+<p>Before any job runs, Tesseract and every requested language pack are checked globally: a
+missing pack raises <code>TesseractEnvironmentError</code> (CLI exit code <code>2</code>) instead
+of per-file failures. Batch output must be a directory when multiple outputs are needed; an
+existing file is rejected with <code>OutputPathError</code>. A failed batch run removes newly
+created output directories only when they are empty; pre-existing directories are preserved.</p>
+
+<h3 id="multi-frame">Multi-frame TIFF and blank pages</h3>
+<p>Multi-page TIFF inputs expand to one frame per logical page: batch and <code>--dry-run</code>
+produce one job per frame, and non-merge outputs use the existing <code>name_pN.ext</code> naming
+(the same pattern used for PDF pages). Frame-specific DPI and EXIF metadata are honored.
+Animated GIFs are rejected before processing with a clear <code>InputFileError</code>; static GIFs
+continue to work (animated frame expansion is not enabled because GIF disposal/transparency
+handling would need a separate quality policy).</p>
+<p>A blank page or frame inside a multi-page TIFF, multi-page PDF, or merge run is kept as an
+image-only page with a warning naming the page or frame, and non-merge outputs are still written so
+<code>_pN</code> numbering stays continuous. If every page of an input is blank, or a single image
+is blank, the existing error is retained and no output is written unless <code>--force</code> is
+passed. A conservative sparse-page rescue keeps a faint page with measurable filtered ink when the
+blank-page check would otherwise reject it.</p>
 
 <h2 id="merge">--merge: one PDF from many pages</h2>
 <div class="tabs" id="tabs-2">
@@ -127,7 +146,7 @@ partial failure; in the library, check <code>BatchResult.failures</code>. See
 </div>
   </div>
 </div>
-<p>Combines multiple images into one multi-page PDF, in argument order.</p>
+<p>Combines multiple images into one multi-page PDF, in argument order. Multi-frame TIFF inputs contribute all their frames in input order then frame order. A blank page in a multi-page merge stays in the merged PDF as an image-only page with a warning; only an all-blank merge (or a single blank page) raises <code>BlankPageDetectedError</code> without <code>force</code>.</p>
 <div class="callout warn">
   <span class="callout-title">PDF-only</span>
   <code>--merge</code> only supports <code>--format pdf</code> / <code>output_format="pdf"</code>, since there is no single sensible multi-page schema for txt/json/tsv/hocr. <code>-o</code> / <code>output_path</code> must be a file path, not a folder, when merging.
@@ -157,14 +176,19 @@ scanlayer.configure(merge_workers=4)</code></pre>
 <p>Expect a modest speedup: in our tests, roughly 15% to 50% faster than one page at a time. Most
 of the time per page goes to image preprocessing, which does not speed up much when pages run
 side by side, so more pages in flight help less than you might hope.</p>
-<p>If a page fails (for example a blank page without <code>--force</code>), the first bad page in
-input order is the one reported, and pages that have not started yet are skipped.</p>
+<p>If a page fails for another reason, the first bad page in input order is the one reported,
+and pages that have not started yet are skipped.</p>
 
 <h2 id="pdf-input">Native PDF input</h2>
 <p>A <code>.pdf</code> file given as input is automatically rasterized page by page
 (via <code>pdf2image</code>/poppler) before OCR. In a normal non-merge batch, pages are
 enumerated during planning and rasterized incrementally as workers free up, so peak memory
 is bounded by the active workers instead of the whole document.</p>
+<p>Rasterization runs directly through <code>pdftoppm</code>, and an optional <code>pypdf</code>
+fast path supplies page counts when installed and successful, falling back to <code>pdfinfo</code>
+otherwise. <code>--dry-run</code> checks that <code>pdftoppm</code> is available whenever PDF input
+is planned, even when <code>pypdf</code> provides page counts, and validates every requested
+language pack before conversion.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>With --merge</th><th>Without --merge</th></tr></thead>
@@ -220,7 +244,7 @@ scanlayer.convert_batch(
   </div>
   <aside class="toc" aria-label="On this page">
   <div class="toc-label">On this page</div>
-  <a href="#batch">Batch conversion</a><a href="#merge">--merge: one PDF from many pages</a><a href="#pdf-input">Native PDF input</a>
+  <a href="#batch">Batch conversion</a><a href="#multi-frame">Multi-frame TIFF and blank pages</a><a href="#merge">--merge: one PDF from many pages</a><a href="#pdf-input">Native PDF input</a>
 </aside>
 </div>
   </main>

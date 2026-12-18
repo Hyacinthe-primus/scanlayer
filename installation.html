@@ -120,8 +120,12 @@ scanlayer.configure(tesseract_cmd=&quot;/path/to/tesseract&quot;)</code></pre>
   </div>
 </div>
 <div class="callout warn">
+  <span class="callout-title">Every requested language pack must be installed</span>
+  Before loading any image, scanlayer checks Tesseract's installed language list with the same executable and tessdata directory as OCR. Every language in <code>--lang</code> / <code>lang=</code> (for example <code>fra+eng</code> needs both <code>fra.traineddata</code> and <code>eng.traineddata</code>, packaged as <code>tesseract-ocr-fra</code> on Debian/Ubuntu) must be present, otherwise the run stops with <code>TesseractEnvironmentError</code> and CLI exit code <code>2</code> in single, batch, merge, and <code>--dry-run</code> modes. The language list is cached per Tesseract binary/tessdata pair and refreshed once before failing, so installing a pack after a failed run is picked up without restarting.
+</div>
+<div class="callout warn">
   <span class="callout-title">osd.traineddata matters</span>
-  Automatic orientation detection (rotating an upside-down or sideways page before OCR) needs <code>osd.traineddata</code> in your tessdata directory, alongside your language packs. It ships with most Tesseract installs by default, but a minimal/custom tessdata directory can be missing it: if orientation correction silently stops working, check for this file first.
+  Automatic orientation detection (rotating an upside-down or sideways page before OCR) needs <code>osd.traineddata</code> in your tessdata directory, alongside your language packs. It ships with most Tesseract installs by default, but a minimal/custom tessdata directory can be missing it: if orientation correction is skipped, a warning names the missing <code>osd.traineddata</code> (EXIF-tag-based and manual-angle orientation keep working).
 </div>
 
 <h2 id="poppler">poppler (PDF input only)</h2>
@@ -137,7 +141,7 @@ scanlayer.configure(tesseract_cmd=&quot;/path/to/tesseract&quot;)</code></pre>
 </div>
 <div class="callout danger">
   <span class="callout-title">pip install pdf2image is not enough</span>
-  <code>pdf2image</code> is a thin wrapper around the <code>pdftoppm</code>/<code>pdfinfo</code> binaries that ship with poppler; it does not vendor them. Without poppler on <code>PATH</code>, scanlayer raises a <code>DependencyError</code> naming exactly this, instead of letting a cryptic subprocess traceback surface.
+  <code>pdf2image</code> is a thin wrapper around the <code>pdftoppm</code>/<code>pdfinfo</code> binaries that ship with poppler; it does not vendor them. Without poppler on <code>PATH</code>, scanlayer raises a <code>DependencyError</code> naming exactly this, instead of letting a cryptic subprocess traceback surface. <code>--dry-run</code> checks for <code>pdftoppm</code> as soon as any PDF input is planned, even when the optional <code>pypdf</code> package supplies the page count.
 </div>
 
 <h2 id="package">Option A, install from PyPI (recommended)</h2>

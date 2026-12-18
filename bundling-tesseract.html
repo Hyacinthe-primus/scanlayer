@@ -80,6 +80,11 @@ for example, can ship the binary itself.</p>
 </div>
 <p>scanlayer detects and uses this automatically if present, no configuration needed.</p>
 
+<div class="callout warn">
+  <span class="callout-title">Ship every requested language pack</span>
+  The bundled <code>tessdata/</code> directory must contain every language in <code>--lang</code> / <code>lang=</code> that callers will request (for example both <code>eng.traineddata</code> and <code>fra.traineddata</code> for the default <code>fra+eng</code>). scanlayer checks the installed language list before any image is loaded and fails with <code>TesseractEnvironmentError</code> (CLI exit code <code>2</code>) if a requested pack is missing.
+</div>
+
 <h2 id="resolution">Resolution order</h2>
 <ol>
   <li>the <code>TESSERACT_CMD</code> environment variable</li>
@@ -91,7 +96,7 @@ for example, can ship the binary itself.</p>
 <h2 id="osd">Do not forget osd.traineddata</h2>
 <div class="callout danger">
   <span class="callout-title">Required for automatic orientation detection</span>
-  This file is required for orientation and script detection (OSD). Do not leave it out of a bundled <code>tessdata/</code> directory if you rely on the default automatic orientation correction described in <a href="cli-reference.html">CLI Reference &rarr; --orientation</a>. Without it, OSD silently fails and only EXIF-tag-based and manual-angle orientation continue to work.
+  This file is required for orientation and script detection (OSD). Do not leave it out of a bundled <code>tessdata/</code> directory if you rely on the default automatic orientation correction described in <a href="cli-reference.html">CLI Reference &rarr; --orientation</a>. Without it, orientation correction is skipped and a warning names the missing <code>osd.traineddata</code>; EXIF-tag-based and manual-angle orientation continue to work.
 </div>
 
     <div class="page-footer-nav"><a href="debug-visualization.html"><span class="dir">&larr; Previous</span>Debug Visualization</a><a href="troubleshooting.html" class="next"><span class="dir">Next &rarr;</span>Troubleshooting</a></div>

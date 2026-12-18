@@ -117,7 +117,9 @@ OCR result drawn on top; it never changes the actual output.</p>
 </div>
 <p>Also included: the confidence number printed above each box, and a header band with the
 PSM used, total word count, mean confidence, language(s), and the orientation correction
-actually applied.</p>
+actually applied. Because OSD confidence is advisory only and a low-confidence rotation is still
+applied, the header is the quickest way to confirm which gross rotation or manual angle was
+actually used; the low-confidence note itself is logged at debug level (<code>--verbose</code>).</p>
 
 <h2 id="when">When to reach for it</h2>
 <ul>

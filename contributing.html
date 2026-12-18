@@ -104,7 +104,7 @@ pip install -e &quot;.[test,bench]&quot;</code></pre>
 ├── layout/columns.py              # multi-column reading-order reconstruction
 ├── pdf/builder.py                  # searchable PDF construction (single + multi-page)
 ├── pdf/fonts.py                     # automatic font selection
-└── utils/                            # validators, exceptions, logging, resources, debug-image
+└── utils/                            # validators, exceptions, logging, resources, atomic writes, debug-image
 </code></pre>
 </div>
 <p>The repository root also contains <code>benchmarks/</code> (opt-in harness) and
@@ -153,17 +153,21 @@ reachable both ways, with matching parameter names (<code>--lang</code> &harr; <
 </ol>
 
 <h2 id="tests">Adding tests</h2>
-<p>The <code>tests/</code> directory covers <code>config.py</code>, <code>utils/validators.py</code>,
+<p>The <code>tests/</code> directory covers <code>config.py</code>, <code>utils/validators.py</code>
+(format/extension/input-overwrite checks, language-pack preflight, PDF rasterizer preflight),
 <code>layout/columns.py</code>, <code>ocr/export.py</code>, <code>pdf/fonts.py</code>,
 <code>pdf/builder.py</code>, the <code>--dry-run</code> flag, batch planning and parallel
-execution, incremental PDF streaming, resource guards, and an end-to-end <code>convert()</code>
-test (skipped automatically without a real Tesseract install). Run it with <code>pytest</code>
+execution, incremental PDF streaming, multi-frame TIFF and animated GIF handling, blank-page
+policy and sparse-page rescue, atomic output writes, EXIF/OSD orientation priority, resource
+guards, and end-to-end <code>convert()</code> tests (skipped automatically without a real
+Tesseract install). Run it with <code>pytest</code>
 after <code>pip install -e ".[test]"</code>; CI also uploads coverage to Codecov. Coverage
 gaps worth closing next, in priority order:</p>
 <ol>
-<li>End-to-end cases with real Tesseract on a genuine multi-column sample, a rotated sample,
-and a blank-page sample, asserting on word-count/confidence ranges rather than exact OCR text
-(which shifts across Tesseract versions).</li>
+<li>Real-world scans and phone photos: most end-to-end coverage uses synthetic pages; a genuine
+multi-column scan, a rotated phone photo with perspective, and a photographed low-text receipt
+would exercise OSD, EXIF priority, and sparse-page rescue under real sensor noise. Assert on
+word-count/confidence ranges rather than exact OCR text (which shifts across Tesseract versions).</li>
 <li>Merge failure paths, especially a page failing after earlier pages have already completed,
 and the interaction between merge workers and the global OCR ceiling.</li>
 <li>Concurrency isolation: independent <code>convert_batch()</code> calls in one process are a

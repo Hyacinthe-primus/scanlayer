@@ -120,7 +120,7 @@ and <code>load_config_file()</code>, import straight from the top-level package:
 <table>
 <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>input_path</code></td><td><code>str</code></td><td>required</td><td>Path to the source image (jpg, png, tiff&hellip;) or a native <code>.pdf</code>.</td></tr><tr><td><code>output_path</code></td><td><code>str</code></td><td><code>None</code></td><td>Path to write the output to. If omitted, defaults to the input file's own directory and stem, with the extension for <code>output_format</code>, e.g. <code>invoice.jpg</code> becomes <code>invoice.pdf</code>. Lets <code>debug_image=True</code> be used without naming an output file.</td></tr><tr><td><code>lang</code></td><td><code>str</code></td><td><code>config.DEFAULT_OCR_LANG</code> ("fra+eng")</td><td>Tesseract language(s), e.g. <code>"eng"</code>, <code>"fra+eng"</code>.</td></tr><tr><td><code>dpi</code></td><td><code>int</code></td><td><code>config.DEFAULT_DPI</code> (300)</td><td>Used only if the image has no usable DPI metadata.</td></tr><tr><td><code>jpeg_quality</code></td><td><code>int</code></td><td><code>config.PDF_JPEG_QUALITY</code> (82)</td><td>JPEG quality for the PDF background, when JPEG encoding is chosen.</td></tr><tr><td><code>char_whitelist</code></td><td><code>str</code></td><td><code>None</code></td><td>Characters Tesseract is allowed to recognize. Include a space to keep words separated; excluded punctuation is left out instead of dropping the whole word.</td></tr><tr><td><code>char_blacklist</code></td><td><code>str</code></td><td><code>None</code></td><td>Characters Tesseract should ignore. Punctuation-only blacklists keep the affected word; alphanumeric blacklists can drop whole words.</td></tr><tr><td><code>pdf_metadata</code></td><td><code>dict</code></td><td><code>None</code></td><td>Overrides for <code>config.PDF_METADATA</code>. Keys: <code>title</code>, <code>author</code>, <code>subject</code>, <code>creator</code>, <code>keywords</code>.</td></tr><tr><td><code>force</code></td><td><code>bool</code></td><td><code>False</code></td><td>Build output anyway if the page looks blank, instead of raising <code>BlankPageDetectedError</code>.</td></tr><tr><td><code>orientation</code></td><td><code>None | "none" | float</code></td><td><code>None</code></td><td>See orientation modes below.</td></tr><tr><td><code>output_format</code></td><td><code>str</code></td><td><code>"pdf"</code></td><td>One of <code>"pdf"</code>, <code>"txt"</code>, <code>"json"</code>, <code>"tsv"</code>, <code>"hocr"</code>.</td></tr><tr><td><code>debug_image</code></td><td><code>bool</code></td><td><code>False</code></td><td>Also write <code>&lt;output_path stem&gt;_debug.png</code>.</td></tr>
+<tr><td><code>input_path</code></td><td><code>str</code></td><td>required</td><td>Path to the source image (jpg, png, tiff&hellip;) or a native <code>.pdf</code>. A multi-frame image (multi-frame TIFF, or an animated GIF) is rejected here with <code>InputFileError</code>; use <code>convert_batch()</code>/the CLI for one output per frame, or <code>convert_merge()</code>/<code>--merge</code> for one multi-page PDF.</td></tr><tr><td><code>output_path</code></td><td><code>str</code></td><td><code>None</code></td><td>Path to write the output to. If omitted, defaults to the input file's own directory and stem, with the extension for <code>output_format</code>, e.g. <code>invoice.jpg</code> becomes <code>invoice.pdf</code>. Lets <code>debug_image=True</code> be used without naming an output file. The path must not resolve to an input (this also applies to the debug image path), and a known extension that contradicts <code>output_format</code> is rejected with <code>OutputPathError</code>.</td></tr><tr><td><code>lang</code></td><td><code>str</code></td><td><code>config.DEFAULT_OCR_LANG</code> ("fra+eng")</td><td>Tesseract language(s), e.g. <code>"eng"</code>, <code>"fra+eng"</code>. Every requested pack must be installed; a missing pack raises <code>TesseractEnvironmentError</code> before any work starts.</td></tr><tr><td><code>dpi</code></td><td><code>int</code></td><td><code>config.DEFAULT_DPI</code> (300)</td><td>Explicit DPI always wins. Embedded image DPI is used only when it is at least <code>config.MIN_TRUSTED_DPI</code> (150); lower values are treated as placeholder metadata and <code>config.DEFAULT_DPI</code> (300) is used instead.</td></tr><tr><td><code>jpeg_quality</code></td><td><code>int</code></td><td><code>config.PDF_JPEG_QUALITY</code> (82)</td><td>JPEG quality for the PDF background, when JPEG encoding is chosen.</td></tr><tr><td><code>char_whitelist</code></td><td><code>str</code></td><td><code>None</code></td><td>Characters Tesseract is allowed to recognize. Include a space to keep words separated; excluded punctuation is left out instead of dropping the whole word.</td></tr><tr><td><code>char_blacklist</code></td><td><code>str</code></td><td><code>None</code></td><td>Characters Tesseract should ignore. Punctuation-only blacklists keep the affected word; alphanumeric blacklists can drop whole words.</td></tr><tr><td><code>pdf_metadata</code></td><td><code>dict</code></td><td><code>None</code></td><td>Overrides for <code>config.PDF_METADATA</code>. Keys: <code>title</code>, <code>author</code>, <code>subject</code>, <code>creator</code>, <code>keywords</code>.</td></tr><tr><td><code>force</code></td><td><code>bool</code></td><td><code>False</code></td><td>Build output anyway if the page looks blank, instead of raising <code>BlankPageDetectedError</code>.</td></tr><tr><td><code>orientation</code></td><td><code>None | "none" | float</code></td><td><code>None</code></td><td>See orientation modes below.</td></tr><tr><td><code>output_format</code></td><td><code>str</code></td><td><code>"pdf"</code></td><td>One of <code>"pdf"</code>, <code>"txt"</code>, <code>"json"</code>, <code>"tsv"</code>, <code>"hocr"</code>.</td></tr><tr><td><code>debug_image</code></td><td><code>bool</code></td><td><code>False</code></td><td>Also write <code>&lt;output_path stem&gt;_debug.png</code>.</td></tr>
 </tbody>
 </table>
 </div>
@@ -128,9 +128,13 @@ and <code>load_config_file()</code>, import straight from the top-level package:
 <h3 id="orientation-modes">Orientation modes</h3>
 <p><code>orientation</code> controls how the page is straightened before OCR:</p>
 <ul>
-<li><strong><code>None</code> (default)</strong>: fully automatic: EXIF orientation tag, then Tesseract's
-orientation/script detection (OSD) for 0/90/180/270 rotation, then a fine deskew (a few degrees)
-via <code>minAreaRect</code> on the text pixels.</li>
+<li><strong><code>None</code> (default)</strong>: fully automatic: the EXIF orientation tag is applied
+first; when a non-trivial tag (&ne; 1) was applied it is authoritative and OSD gross rotation is skipped.
+Otherwise Tesseract orientation/script detection (OSD) chooses 0/90/180/270 rotation, then a fine deskew
+(a few degrees) via <code>minAreaRect</code> on the text pixels. Automatic orientation is best-effort:
+OSD can return a wrong angle or no answer at all on photos and low-text pages, and its confidence is
+advisory only (a low-confidence rotation is still applied and noted at debug level). Pass a numeric angle
+to force one when needed.</li>
 <li><strong><code>"none"</code></strong>: disables all of that. No EXIF transpose, no OSD, no deskew.
 The image is used exactly as loaded.</li>
 <li><strong>a number</strong> (<code>int</code> or <code>float</code>, degrees, clockwise positive):
@@ -155,13 +159,14 @@ class ConversionResult:
     language_used: str
     output_format: str = &quot;pdf&quot;
     debug_image_path: Optional[str] = None
-    column_count: int = 1</code></pre>
+    column_count: int = 1
+    blank_page: bool = False</code></pre>
 </div>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>output_path</code></td><td>Absolute path written.</td></tr><tr><td><code>words_count</code></td><td>Words kept after the confidence threshold.</td></tr><tr><td><code>mean_confidence</code></td><td>Average confidence across kept words.</td></tr><tr><td><code>best_psm</code></td><td>The PSM that won auto-selection, or the forced one if <code>--psm</code>/<code>psm_candidates</code> pinned it.</td></tr><tr><td><code>early_exited</code></td><td>Whether PSM auto-selection stopped early on a high-confidence pass.</td></tr><tr><td><code>pdf_size_bytes</code></td><td>Size of the written file in bytes, regardless of format despite the name.</td></tr><tr><td><code>elapsed_ms</code></td><td>Total time for the call, in milliseconds.</td></tr><tr><td><code>language_used</code></td><td>Tesseract language(s) actually used.</td></tr><tr><td><code>output_format</code></td><td>Echoes the format written.</td></tr><tr><td><code>debug_image_path</code></td><td>Path to the debug overlay, if <code>debug_image=True</code>.</td></tr><tr><td><code>column_count</code></td><td>Detected column count. <code>1</code> if single-column or detection didn't trigger.</td></tr>
+<tr><td><code>output_path</code></td><td>Absolute path written.</td></tr><tr><td><code>words_count</code></td><td>Words kept after the confidence threshold.</td></tr><tr><td><code>mean_confidence</code></td><td>Average confidence across kept words.</td></tr><tr><td><code>best_psm</code></td><td>The PSM that won auto-selection, or the forced one if <code>--psm</code>/<code>psm_candidates</code> pinned it.</td></tr><tr><td><code>early_exited</code></td><td>Whether PSM auto-selection stopped early on a high-confidence pass.</td></tr><tr><td><code>pdf_size_bytes</code></td><td>Size of the written file in bytes, regardless of format despite the name.</td></tr><tr><td><code>elapsed_ms</code></td><td>Total time for the call, in milliseconds.</td></tr><tr><td><code>language_used</code></td><td>Tesseract language(s) actually used.</td></tr><tr><td><code>output_format</code></td><td>Echoes the format written.</td></tr><tr><td><code>debug_image_path</code></td><td>Path to the debug overlay, if <code>debug_image=True</code>.</td></tr><tr><td><code>column_count</code></td><td>Detected column count. <code>1</code> if single-column or detection didn't trigger.</td></tr><tr><td><code>blank_page</code></td><td><code>True</code> when the output was produced for a page treated as blank (an image-only page kept in a multi-page input, or <code>force=True</code>); <code>words_count</code> is then <code>0</code> and <code>best_psm</code> is <code>None</code>.</td></tr>
 </tbody>
 </table>
 </div>
@@ -169,9 +174,17 @@ class ConversionResult:
 <h3 id="blank-page-gate">The blank-page gate</h3>
 <p>Before OCR runs at all, scanlayer checks whether the source image is near-uniform
 (grayscale standard deviation under <code>config.DESKEW_MIN_STD</code>, 5.0 by default).
-If it is, <code>convert()</code> raises <code>BlankPageDetectedError</code> instead of
-quietly producing an empty PDF, since a blank page is usually unexpected (wrong file,
-a scanner that fired on nothing).</p>
+A sparse-page rescue keeps a page below that threshold when it contains real ink: the
+filtered ink fraction (pixels darker than <code>median - 20</code>, ignoring connected
+components smaller than 8&nbsp;px at 150&nbsp;DPI or 32&nbsp;px at 300&nbsp;DPI) of at least
+<code>0.00005</code> rescues it. Dense very faint text (10/20 gray levels) can still fall
+below the ink mask and be treated as blank. If the page is still blank, <code>convert()</code>
+raises <code>BlankPageDetectedError</code> instead of quietly producing an empty PDF, since a
+blank page is usually unexpected (wrong file, a scanner that fired on nothing).</p>
+<p>Inside a multi-page input (multi-page TIFF, multi-page PDF, or a merge), a blank page or frame
+is kept as an image-only page with a warning naming the page or frame, and <code>ConversionResult.blank_page</code>
+is set. If every page of an input is blank, or a single image is blank, the error above is
+retained and no output is written unless <code>force=True</code>.</p>
 <div class="code-block">
   <div class="code-head"><span class="lang-tag">python</span>
     <button class="copy-btn" type="button">copy</button>
@@ -218,14 +231,19 @@ except scanlayer.utils.errors.BlankPageDetectedError:
 a literal path that doesn't match a glob passes through and is left for <code>convert()</code>
 to raise on if it doesn't exist. Any <code>.pdf</code> input is rasterized page by page;
 in a non-merge batch, pages are rasterized incrementally as workers free up, so peak
-memory does not grow with total page count.</li>
+memory does not grow with total page count. A multi-frame TIFF expands to one job per
+frame (<code>name_pN.ext</code>); an animated GIF is rejected for that file; a blank page or
+frame inside a multi-page input is kept as an image-only page with a warning naming it.</li>
 <li><code>output</code> is a folder (created if it doesn't exist): one output file per input,
 named after the input's stem plus the <code>output_format</code> extension. If omitted,
 each output file is written next to its own input instead, same stem and extension
 rule, no shared folder needed. With <code>merge=True</code>, <code>output</code> is
 instead a single file path for the combined PDF, and <code>output_format</code> must
 stay <code>"pdf"</code>; <code>output</code> is required in that case, since there is
-no single input to derive a shared name from.</li>
+no single input to derive a shared name from. Without <code>merge=True</code>, a destination
+that needs to hold multiple outputs must be a directory: an existing file (or known file-like
+destination) is rejected with <code>OutputPathError</code>. If a run fails, newly created output
+directories are removed only when they are empty; pre-existing directories are preserved.</li>
 <li><code>workers</code> only matters with <code>merge=True</code>: how many pages are processed at
 the same time, exactly as in <a href="#convert-merge"><code>convert_merge()</code></a>. It is ignored otherwise.</li>
 <li><code>batch_workers</code> only matters without <code>merge=True</code>: how many files are
@@ -234,6 +252,9 @@ converted at the same time. <code>None</code> (the default) uses
 the original sequential path. The value is capped by the input count and CPU count, and
 the shared OCR ceiling (<code>configure(ocr_max_concurrency=...)</code>) still limits
 simultaneous Tesseract passes. Results stay in input order whatever order they finish in.</li>
+<li>Before any job or PDF page is rasterized, Tesseract and every requested language pack are
+checked globally: a missing pack raises <code>TesseractEnvironmentError</code> from
+<code>convert_batch()</code> itself rather than producing per-file failures.</li>
 <li>Every other keyword argument is the same as <code>convert()</code>, applied to every file.</li>
 <li><code>verbose</code>/<code>quiet</code> set the log level for the duration of the call and
 restore it afterward (unlike a permanent <code>configure(log_level=...)</code> call).
@@ -278,7 +299,7 @@ class BatchResult:
 </div>
 <div class="callout">
   <span class="callout-title">Never raises for a per-file failure</span>
-  One bad file does not abort the rest of the batch; check <code>.results</code>, <code>.failures</code>, <code>.succeeded</code>, <code>.failed</code>, and <code>.ok</code> after the call instead. It only raises for a call-level mistake (e.g. <code>verbose=True, quiet=True</code>, or <code>merge=True, output_format="json"</code>). With <code>merge=True</code>, even a total merge failure is recorded in <code>.failures</code> as <code>("&lt;merge&gt;", message)</code> rather than raised.
+  One bad file does not abort the rest of the batch; check <code>.results</code>, <code>.failures</code>, <code>.succeeded</code>, <code>.failed</code>, and <code>.ok</code> after the call instead. It does raise before any work for a call-level mistake (e.g. <code>verbose=True, quiet=True</code>, or <code>merge=True, output_format="json"</code>) and for a missing Tesseract binary or requested language pack (<code>TesseractEnvironmentError</code>). With <code>merge=True</code>, even a total merge failure is recorded in <code>.failures</code> as <code>("&lt;merge&gt;", message)</code> rather than raised.
 </div>
 
 <h2 id="convert-merge">convert_merge()</h2>
@@ -311,10 +332,14 @@ use <code>convert()</code> once per page, or a plain <code>convert_batch()</code
   <pre><code class="language-python">result = scanlayer.convert_merge([&quot;a.jpg&quot;, &quot;b.jpg&quot;, &quot;c.jpg&quot;], &quot;combined.pdf&quot;)
 print(result.words_count, &quot;words across&quot;, result.column_count, &quot;max columns&quot;)</code></pre>
 </div>
-<p>Raises <code>BlankPageDetectedError</code> if any page is blank and <code>force=False</code>,
-checked per page. In the returned <code>ConversionResult</code>, <code>best_psm</code> is always
-<code>None</code> (no single meaningful PSM across a multi-page merge), and
-<code>mean_confidence</code> is word-count-weighted across every page.</p>
+<p>Multi-frame TIFF inputs contribute all their frames in input order, then frame order; an
+animated GIF is rejected. A blank page in a multi-page merge is kept as an image-only page with
+a warning naming the page or frame; <code>BlankPageDetectedError</code> is raised only if every
+page is blank (or for a single-page merge whose page is blank) and <code>force=False</code>.
+Tesseract and every requested language pack are checked before any image is loaded. In the
+returned <code>ConversionResult</code>, <code>best_psm</code> is always <code>None</code> (no single
+meaningful PSM across a multi-page merge), and <code>mean_confidence</code> is word-count-weighted
+across every page; <code>blank_page</code> is <code>True</code> only when every page was blank.</p>
 <p><code>workers</code> sets how many pages are processed at the same time, from 1 to 4.
 <code>None</code> (the default) uses <code>configure(merge_workers=...)</code>, which defaults to 3,
 and <code>1</code> processes one page at a time. A value above 4 is reduced to 4 with a warning, the
@@ -332,7 +357,7 @@ several normal batches (or not using <code>merge=True</code>) avoids that.</p>
 <table>
 <thead><tr><th>Exception</th><th>Raised when</th></tr></thead>
 <tbody>
-<tr><td><code>ValidationError</code></td><td>A prerequisite wasn't met, before any real work started.</td></tr><tr><td><code>InputFileError</code></td><td>Source file missing, unreadable, or corrupted.</td></tr><tr><td><code>OutputPathError</code></td><td>Destination path invalid (missing parent directory, not writable, points at a directory).</td></tr><tr><td><code>TesseractEnvironmentError</code></td><td>Tesseract not found, or its configured <code>tessdata_dir</code> is missing.</td></tr><tr><td><code>DependencyError</code></td><td>A required package or binary is missing, most commonly poppler for <code>.pdf</code> input.</td></tr><tr><td><code>BlankPageDetectedError</code></td><td>The page looks blank (near-uniform grayscale) and <code>force=False</code>.</td></tr><tr><td><code>PipelineError</code></td><td>A stage started but failed for an operational reason, after every precondition already passed.</td></tr><tr><td><code>OCRProcessingError</code></td><td>Every configured PSM candidate failed for a real reason (timeout, crash, corrupted language data). A page with genuinely no text is <em>not</em> an error.</td></tr><tr><td><code>PDFBuildError</code></td><td>The PDF could not be written (disk full, permissions, corrupted background image, ReportLab failure).</td></tr>
+<tr><td><code>ValidationError</code></td><td>A prerequisite wasn't met, before any real work started.</td></tr><tr><td><code>InputFileError</code></td><td>Source file missing, unreadable, corrupted, an animated GIF, or a multi-frame image passed to <code>convert()</code>.</td></tr><tr><td><code>OutputPathError</code></td><td>Destination path invalid (missing parent directory, not writable, points at a directory, extension contradicts the format, or resolves to an input file).</td></tr><tr><td><code>TesseractEnvironmentError</code></td><td>Tesseract not found, its configured <code>tessdata_dir</code> is missing, or a requested language pack is not installed.</td></tr><tr><td><code>DependencyError</code></td><td>A required package or binary is missing, most commonly poppler for <code>.pdf</code> input.</td></tr><tr><td><code>BlankPageDetectedError</code></td><td>The page looks blank (near-uniform grayscale) and <code>force=False</code>.</td></tr><tr><td><code>PipelineError</code></td><td>A stage started but failed for an operational reason, after every precondition already passed.</td></tr><tr><td><code>OCRProcessingError</code></td><td>Every configured PSM candidate failed for a real reason (timeout, crash, corrupted language data). A page with genuinely no text is <em>not</em> an error.</td></tr><tr><td><code>PDFBuildError</code></td><td>The PDF could not be written (disk full, permissions, corrupted background image, ReportLab failure).</td></tr>
 </tbody>
 </table>
 </div>
@@ -362,7 +387,7 @@ output. Most programs should stay at that level. The functions below are what
   <pre><code class="language-text">image path
     |
     v
-validators.validate_all()              (file exists, Tesseract found, output path OK)
+validators.validate_all()              (file exists, Tesseract + language packs found, output path OK)
     |
     v
 preprocessing.enhance.preprocess()     -&gt; PreprocessResult (background + ocr_image)
@@ -393,7 +418,7 @@ result = preprocess(image, dpi=300, orientation=None)</code></pre>
 <table>
 <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>background</code></td><td><code>PIL.Image</code></td><td>Straightened image (orientation + skew corrected), colors and resolution otherwise unchanged. This is what gets drawn as the PDF page.</td></tr><tr><td><code>ocr_image</code></td><td><code>np.ndarray</code></td><td>Grayscale, illumination-corrected, denoised, contrast-enhanced, upscaled/downscaled copy for Tesseract. Never displayed.</td></tr><tr><td><code>ocr_scale</code></td><td><code>float</code></td><td><code>ocr_image.width / background.width</code>, used to map OCR coordinates back onto <code>background</code>.</td></tr><tr><td><code>effective_dpi</code></td><td><code>int</code></td><td>DPI actually passed to Tesseract, after any upscale.</td></tr><tr><td><code>exif_orientation_applied</code></td><td><code>int</code></td><td>The PIL EXIF orientation tag value that was applied (1 = none).</td></tr><tr><td><code>gross_rotation_applied</code></td><td><code>int</code></td><td>0/90/180/270, from Tesseract OSD.</td></tr><tr><td><code>deskew_angle_applied</code></td><td><code>float</code></td><td>Fine-deskew angle in degrees.</td></tr><tr><td><code>manual_rotation_applied</code></td><td><code>float</code></td><td>Set when <code>orientation</code> was passed as a numeric angle.</td></tr><tr><td><code>orientation_correction_skipped</code></td><td><code>bool</code></td><td>Set when <code>orientation="none"</code>.</td></tr><tr><td><code>source_std</code></td><td><code>float</code></td><td>Grayscale standard deviation of the input, the blank-page signal.</td></tr><tr><td><code>likely_blank</code></td><td><code>bool</code></td><td><code>source_std &lt; config.DESKEW_MIN_STD</code>.</td></tr><tr><td><code>preprocessing_warnings</code></td><td><code>tuple[str, ...]</code></td><td>Non-fatal diagnostics, e.g. a downscale warning on a very large image.</td></tr>
+<tr><td><code>background</code></td><td><code>PIL.Image</code></td><td>Straightened image (orientation + skew corrected), colors and resolution otherwise unchanged. This is what gets drawn as the PDF page.</td></tr><tr><td><code>ocr_image</code></td><td><code>np.ndarray</code></td><td>Grayscale, illumination-corrected, denoised, contrast-enhanced, upscaled/downscaled copy for Tesseract. Never displayed.</td></tr><tr><td><code>ocr_scale</code></td><td><code>float</code></td><td><code>ocr_image.width / background.width</code>, used to map OCR coordinates back onto <code>background</code>.</td></tr><tr><td><code>effective_dpi</code></td><td><code>int</code></td><td>DPI actually passed to Tesseract, after any upscale.</td></tr><tr><td><code>exif_orientation_applied</code></td><td><code>int</code></td><td>The PIL EXIF orientation tag value that was applied (1 = none).</td></tr><tr><td><code>gross_rotation_applied</code></td><td><code>int</code></td><td>0/90/180/270, from Tesseract OSD.</td></tr><tr><td><code>deskew_angle_applied</code></td><td><code>float</code></td><td>Fine-deskew angle in degrees.</td></tr><tr><td><code>manual_rotation_applied</code></td><td><code>float</code></td><td>Set when <code>orientation</code> was passed as a numeric angle.</td></tr><tr><td><code>orientation_correction_skipped</code></td><td><code>bool</code></td><td>Set when <code>orientation="none"</code>.</td></tr><tr><td><code>source_std</code></td><td><code>float</code></td><td>Grayscale standard deviation of the input, the blank-page signal.</td></tr><tr><td><code>likely_blank</code></td><td><code>bool</code></td><td><code>source_std &lt; config.DESKEW_MIN_STD</code> after the sparse-page rescue.</td></tr><tr><td><code>blank_ink_fraction</code></td><td><code>float</code></td><td>Filtered ink fraction measured by the sparse-page rescue (0.0 when the page is not a blank candidate).</td></tr><tr><td><code>preprocessing_warnings</code></td><td><code>tuple[str, ...]</code></td><td>Non-fatal diagnostics, e.g. a downscale warning on a very large image.</td></tr>
 </tbody>
 </table>
 </div>
@@ -525,16 +550,20 @@ whole. Raises <code>PDFBuildError</code> if <code>pages</code> is empty.</p>
   </div>
   <pre><code class="language-python">from scanlayer.utils.validators import (
     validate_all, validate_input_file, validate_output_path,
-    validate_tesseract_environment, validate_image_readable,
+    validate_tesseract_environment, validate_tesseract_languages,
+    validate_image_readable, validate_pdf_rasterizer,
 )</code></pre>
 </div>
-<p><code>convert()</code> calls <code>validate_all(input_path, output_path, output_format)</code>
+<p><code>convert()</code> calls <code>validate_all(input_path, output_path, output_format, lang=None)</code>
 up front, which runs, in order: <code>validate_input_file</code> (exists, readable, recognized
-extension, non-empty), <code>validate_tesseract_environment</code> (binary found and executable,
-<code>tessdata_dir</code> sane if configured), <code>validate_output_path</code> (parent directory
-exists and is writable), then <code>validate_image_readable</code> (Pillow can actually open it).
-Each is callable on its own, useful for pre-flighting a batch of files before running any
-OCR, to report every bad file up front instead of one at a time as the batch runs.</p>
+extension, non-empty), <code>validate_tesseract_languages</code> (binary found and executable,
+<code>tessdata_dir</code> sane if configured, every requested language pack installed),
+<code>validate_output_path</code> (parent directory exists and is writable, extension does not
+contradict the format, path does not resolve to an input), then <code>validate_image_readable</code>
+(Pillow can actually open it). Each is callable on its own, useful for pre-flighting a batch of
+files before running any OCR, to report every bad file up front instead of one at a time as the
+batch runs. <code>validate_pdf_rasterizer()</code> checks for <code>pdftoppm</code> when PDF input
+is planned; <code>--dry-run</code> uses it too.</p>
 
 <h2 id="exception-hierarchy">Full exception hierarchy</h2>
 <div class="code-block">

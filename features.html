@@ -72,20 +72,27 @@ library source directly: if it is not listed here, it is not implemented (see
 <li>Incremental native-PDF rasterization in non-merge batches: pages are enumerated first and rasterized only as workers need them, so peak memory tracks the active workers rather than total page count.</li>
 <li>Merge several images, or every page of a source PDF, into one multi-page searchable PDF (<code>--merge</code> / <code>convert_merge()</code>).</li>
 <li>Process up to 4 pages of a merge at the same time (3 by default; <code>--workers</code> / <code>workers=</code> / <code>configure(merge_workers=...)</code>), with page order and OCR output unchanged. See <a href="multi-page-merge.html#merge-workers">Multi-Page and Merge</a>.</li>
-<li>Validate an entire batch before committing to OCR: every input exists and is readable, Tesseract is reachable, output paths are writable (<code>--dry-run</code>, CLI only; library callers get the same checks via <code>validate_all()</code>).</li>
+<li>Preflight every requested Tesseract language pack before loading an image; a missing pack raises <code>TesseractEnvironmentError</code> (CLI exit code <code>2</code>) before any OCR, PDF rasterization, or output write.</li>
+<li>Validate output format against extension and refuse to overwrite an input: known contradictory extensions and paths resolving to any input (case-insensitively, via hard links or symlinks) raise <code>OutputPathError</code> before OCR.</li>
+<li>Expand multi-frame TIFF inputs into one frame per logical page (<code>name_pN.ext</code>); reject animated GIFs with a clear error; honor frame-specific DPI/EXIF.</li>
+<li>Keep blank pages/frames inside multi-page TIFF, multi-page PDF, and merge runs as image-only pages with a warning, while still rejecting an all-blank input unless <code>--force</code>.</li>
+<li>Write PDFs, raw exports, and debug images atomically: a temp file in the destination directory then <code>os.replace</code>, preserving existing file mode; replacing a path breaks hard links to the old file, and symlinks are followed.</li>
+<li>Optional <code>pypdf</code> fast path for PDF page counting (falling back to <code>pdfinfo</code>), and direct <code>pdftoppm</code> rasterization for PDF input.</li>
+<li>Validate an entire batch before committing to OCR: every input exists and is readable, Tesseract and every requested language pack are reachable, <code>pdftoppm</code> is present whenever PDF input is planned, and output paths are valid and writable (<code>--dry-run</code>, CLI only; library callers get the same checks via <code>validate_all()</code>).</li>
 <li>Works both as a CLI (<code>scanlayer</code>) and as a Python library (<code>import scanlayer</code>), identical functionality either way.</li>
 <li>Runs from an installed package (<code>pip install scanlayer</code>) or directly from a source checkout (<code>python -m scanlayer</code>), no install required.</li></ul>
 
 <h2 id="preprocessing">Image preprocessing</h2>
-<ul><li>Automatic EXIF orientation correction, applied before anything else so a sideways phone photo does not defeat later steps.</li>
-<li>Automatic gross rotation correction (0/90/180/270) via Tesseract orientation and script detection (OSD).</li>
+<ul><li>Automatic EXIF orientation correction, applied before anything else so a sideways phone photo does not defeat later steps. A non-trivial EXIF orientation tag is authoritative: OSD gross rotation is skipped, while fine deskew still runs.</li>
+<li>Automatic gross rotation correction (0/90/180/270) via Tesseract orientation and script detection (OSD); its confidence is advisory only, so a low-confidence rotation is still applied (and noted at debug level). Automatic orientation is best-effort: on photos and low-text pages OSD can return the wrong angle or no answer at all.</li>
 <li>Automatic fine deskew (a few degrees of tilt) via <code>minAreaRect</code> on detected text pixels, with outlier rejection so a false signal (like a page border) does not introduce a bad rotation.</li>
 <li>Manual orientation override: disable all auto-correction (<code>orientation="none"</code>) or force an exact angle in degrees (<code>orientation=10</code>).</li>
 <li>Illumination correction for uneven lighting and cast shadows (common on mobile phone photos), combining a Gaussian and a morphological background estimate.</li>
-<li>Denoising (<code>fastNlMeansDenoising</code>) and adaptive local contrast enhancement (CLAHE), tuned separately from the visual background so the displayed page never looks processed.</li>
+<li>Denoising (<code>fastNlMeansDenoising</code>, configurable <code>denoising_h</code> and <code>denoising_search_window</code>, default search window 11) and adaptive local contrast enhancement (CLAHE), tuned separately from the visual background so the displayed page never looks processed.</li>
 <li>Light unsharp-mask sharpening after denoising and CLAHE, recovering edge definition that those steps soften, especially on thin strokes and accents.</li>
 <li>Automatic upscaling of low-resolution images before OCR, and automatic downscaling of very large images to avoid excessive processing time and memory use.</li>
-<li>Blank-page detection based on grayscale standard deviation (not OCR confidence, which is unreliable on noise), with a <code>force</code> override.</li>
+<li>Blank-page detection based on grayscale standard deviation (not OCR confidence, which is unreliable on noise), with a conservative sparse-page rescue using filtered ink and a <code>force</code> override.</li>
+<li>DPI precedence: an explicit <code>--dpi</code>/<code>dpi=</code> always wins; embedded image DPI is trusted only when at least <code>MIN_TRUSTED_DPI</code> (150), otherwise the default 300 is used.</li>
 <li>The two outputs of preprocessing (<code>background</code>, the visual page, and <code>ocr_image</code>, the Tesseract input) are kept separate throughout, so OCR-only processing never touches what is actually displayed in the PDF.</li></ul>
 
 <h2 id="ocr">OCR engine</h2>
@@ -96,7 +103,7 @@ library source directly: if it is not listed here, it is not implemented (see
 <li>Per-pass timeout, so a hung Tesseract process cannot hang the whole pipeline, plus a separate orientation/script detection timeout.</li>
 <li>Configurable Tesseract engine mode (legacy, LSTM, or both).</li>
 <li>Character whitelisting and blacklisting for constrained fields (pure numeric codes, for example), with filter-aware confidence handling: punctuation excluded by a whitelist or punctuation-only blacklist no longer deletes the whole word.</li>
-<li>Multi-language OCR (<code>--lang fra+eng</code>, or any Tesseract language combination).</li>
+<li>Multi-language OCR (<code>--lang fra+eng</code>, or any Tesseract language combination), with every requested language pack preflighted before any image is loaded.</li>
 <li>Non-printable / control-character filtering on recognized words.</li>
 <li>Per-word confidence scores retained through the whole pipeline, used for the confidence threshold, the debug overlay, and the JSON/TSV export.</li></ul>
 
@@ -111,7 +118,8 @@ library source directly: if it is not listed here, it is not implemented (see
 
 <h2 id="pdf">Output and PDF construction</h2>
 <ul><li>Invisible, selectable text layer (PDF render mode 3) precisely positioned and horizontally stretched to match each word's detected bounding box.</li>
-<li>Adaptive background compression: near-binary (black-text-on-white) pages are passed straight to ReportLab as lossless flate, with no PNG re-encode step; everything else becomes JPEG at a configurable quality.</li>
+<li>Adaptive background compression: near-binary (black-text-on-white) pages are passed straight to ReportLab as lossless flate, with no PNG re-encode step; everything else becomes JPEG at a configurable quality, encoded to temporary files outside the output directory and removed after both successful and failed builds.</li>
+<li>Atomic output replacement: PDFs, raw exports, and debug images are written to a short-lived temp file in the destination directory, then swapped in with <code>os.replace</code>, so a failed write leaves any previous output untouched.</li>
 <li>Automatic grayscale encoding when the source image has negligible color, cutting background size roughly threefold.</li>
 <li>Automatic font selection for the invisible text layer based on OCR language (a CJK CID font, a bundled DejaVu Sans, or a Helvetica fallback), or a manual override with any TTF font.</li>
 <li>Standard PDF metadata: title, author, subject, creator, keywords.</li>
@@ -156,7 +164,8 @@ library source directly: if it is not listed here, it is not implemented (see
 <h2 id="errors">Error handling</h2>
 <ul><li>A two-tier exception hierarchy: validation errors (bad input, bad environment, checked before any work starts) versus pipeline errors (a stage that started and failed for an operational reason).</li>
 <li>Distinct, standardized CLI exit codes for user errors, environment errors, unexpected errors, processing errors, and partial batch failures.</li>
-<li>Explicit blank-page detection with an opt-in override (<code>--force</code>), instead of silently producing an empty PDF.</li>
+<li>Explicit blank-page detection with an opt-in override (<code>--force</code>), instead of silently producing an empty PDF, while keeping blank pages inside multi-page inputs as image-only pages.</li>
+<li>Environment preflight: a missing Tesseract binary, tessdata directory, requested language pack, or poppler rasterizer for PDF input fails before OCR with an actionable error.</li>
 <li>Actionable error messages throughout (a missing poppler install, a missing Tesseract binary, an unwritable output directory) rather than raw subprocess or library tracebacks.</li></ul>
 
 <div class="callout tip">
