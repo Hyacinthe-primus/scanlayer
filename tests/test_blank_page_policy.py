@@ -20,9 +20,11 @@ _FONT = ImageFont.truetype(
 
 
 def _frame(text=None):
-    image = Image.new("RGB", (700, 240), "white")
+    # Wide, short frame: the OCR image is upscaled to 2500 px wide, so
+    # keeping the aspect ratio low directly reduces Tesseract's workload.
+    image = Image.new("RGB", (1300, 110), "white")
     if text:
-        ImageDraw.Draw(image).text((30, 70), text, fill="black", font=_FONT)
+        ImageDraw.Draw(image).text((30, 25), text, fill="black", font=_FONT)
     return image
 
 
@@ -33,10 +35,10 @@ def _tiff(path, texts):
 
 
 def _pdf(path):
-    doc = canvas.Canvas(str(path), pagesize=(300, 200))
-    doc.setFont("Helvetica", 14)
-    for line in range(6):
-        doc.drawString(20, 160 - line * 22, "TEXT PAGE LINE")
+    doc = canvas.Canvas(str(path), pagesize=(600, 80))
+    doc.setFont("Helvetica", 12)
+    doc.drawString(20, 50, "TEXT PAGE LINE")
+    doc.drawString(20, 28, "SECOND TEXT LINE")
     doc.showPage()
     doc.showPage()  # blank page
     doc.save()
